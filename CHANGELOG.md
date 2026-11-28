@@ -6,6 +6,10 @@ Add notes under Unreleased as you change things. `pnpm release <version>` moves 
 
 ## [Unreleased]
 
+### Added
+
+- Shift+Enter starts a New line in every Session, on any Device, so Claude Code starts a new line in your prompt instead of sending it. Enter still sends, and in a shell Shift+Enter usually runs the command, as Enter does.
+
 ## [0.6.0] - 2026-11-27
 
 ### Changed

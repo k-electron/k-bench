@@ -104,6 +104,10 @@ _Avoid_: mobile view, phone mode
 In the **Phone layout**, the keys a terminal needs that the on-screen keyboard lacks, such as Esc, Tab and Ctrl. They type into the Session on screen. While the on-screen keyboard is up, only a few of them show, as a small overlay on the terminal.
 _Avoid_: shortcut bar, toolbar, key row, typing keys
 
+**New line**:
+Starting a new line in what the owner is typing to a Session, without sending it. Shift+Enter does it on a physical keyboard, on any **Device**, and the New line key in the **Extra keys** does it while the on-screen keyboard is up. It means the same in every Session, and the Session's program decides what to do with it: Claude Code starts a new line, while a shell usually runs the command, as Enter does.
+_Avoid_: carriage return, soft return, line break
+
 **Smart typing**:
 On an iPhone in the **Phone layout**, letting the on-screen keyboard's own typing aids (autocorrect, suggestions, double-space for a period, hold to delete words) work while typing into a Session. It is on or off per Session on each **Device**, on for a new Session, and switched from the **Extra keys**.
 _Avoid_: autocorrect mode, IME mode, keyboard mode

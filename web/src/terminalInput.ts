@@ -40,6 +40,8 @@ export const KEYS = {
   tab: "\t",
   shiftTab: "\x1b[Z",
   enter: "\r",
+  /** A New line: a line feed, where Enter sends a carriage return. */
+  newLine: "\n",
   left: "\x1b[D",
   up: "\x1b[A",
   down: "\x1b[B",

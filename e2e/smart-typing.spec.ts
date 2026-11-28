@@ -140,16 +140,20 @@ test("a key that isn't text goes to the program and empties the field, from a ha
 
   for (const [letter, key, shown] of [
     ["A", "Enter", "^M"],
-    ["B", "Tab", "^I"],
-    ["C", "Escape", "^["],
-    ["D", "ArrowUp", "^[[A"],
-    ["E", "Control+KeyU", "^U"],
+    // A New line: a line feed, shown as `$` at the end of the row.
+    ["B", "Shift+Enter", "$"],
+    ["C", "Tab", "^I"],
+    ["D", "Escape", "^["],
+    ["E", "ArrowUp", "^[[A"],
+    ["F", "Control+KeyU", "^U"],
   ] as const) {
     await app.page.keyboard.type(letter);
     await app.page.keyboard.press(key);
     await expect(terminal).toContainText(`${letter}${shown}`);
     await expect(field).toHaveValue(FRESH);
   }
+  // Each key arrived once and alone: the terminal's rows run together in its text.
+  await expect(terminal).toContainText("A^MB$C^ID^[E^[[AF^U");
 });
 
 test("every Extra key empties the field and still reaches the program", async ({

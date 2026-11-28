@@ -111,6 +111,10 @@ You can also set it from inside Claude Code: run `/config` and change **Local no
 
 To check it, start a short task in the Worker, then open an Other Session in the right Pane. When Claude Code finishes, the Worker's Tab shows a Bell. If it doesn't, see [Troubleshooting](troubleshooting.md#a-session-never-shows-a-bell).
 
+## Start a new line without sending
+
+Shift+Enter starts a New line in your prompt without sending it, on a physical keyboard on any Device, including a hardware keyboard on an iPhone. Enter sends the prompt, as always. Shift+Enter does the same in every Session, and the program decides what it means: in a shell it usually runs the command, as Enter does.
+
 ## Driving Claude Code from your phone
 
 The New Claude dialog works in the Phone layout, and the [Extra keys](using-k-bench.md#the-phone-layout) cover the keys Claude Code uses that a phone keyboard lacks. [Claude Code's keyboard shortcuts](https://code.claude.com/docs/en/interactive-mode) list them all. The ones you will reach for:
