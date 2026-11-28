@@ -180,3 +180,29 @@ test("a dropped connection shows a reconnecting badge, reconnects by itself and 
   await expect(terminal).toContainText("kb-before-restart-1001");
   await app.runMarker(terminal, "kb-after-restart-2002");
 });
+
+test("Shift+Enter starts a New line: the Session gets a line feed, where Enter sends a carriage return", async ({
+  app,
+  kbench,
+  page,
+}) => {
+  const terminal = await openSession(app, kbench.instance.makeFolder("project"));
+  await app.runMarker(terminal, "shellready");
+  // In raw mode `cat -vet` shows each byte it receives: a line feed as `$` ending the
+  // line, a carriage return as ^M.
+  await app.runCommand(
+    terminal,
+    "stty raw -echo opost onlcr; echo cat-$((6*7)); cat -vet",
+    "cat-42",
+  );
+
+  await page.keyboard.type("A");
+  await page.keyboard.press("Shift+Enter");
+  await page.keyboard.type("B");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("C");
+
+  // The terminal's rows run together in its text: `A$` ends one row and `B^MC` starts the
+  // next. Nothing else arrives with the line feed.
+  await expect(terminal).toContainText("A$B^MC");
+});

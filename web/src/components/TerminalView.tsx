@@ -6,7 +6,7 @@ import type { SessionKind } from "../../../src/shared/state-protocol.ts";
 import { type MirroredField, mirrorTypedLine } from "../mirroredField";
 import { useSmartTypingChoice, useSmartTypingOffered } from "../smartTyping";
 import { createTerminalConnection } from "../terminalConnection";
-import { applyArmedCtrl, registerTerminal } from "../terminalInput";
+import { applyArmedCtrl, KEYS, registerTerminal } from "../terminalInput";
 import {
   TERMINAL_FONT_FAMILY,
   TERMINAL_FONT_SIZE,
@@ -120,6 +120,26 @@ function shiftDragSelects(element: HTMLElement): () => void {
 }
 
 /**
+ * Shift+Enter, with no other modifier, starts a New line: it calls `newLine` instead of
+ * letting xterm.js send Enter. The key is caught on its way to the terminal's hidden field,
+ * so it works whoever holds xterm.js's single custom key handler (Smart typing takes it),
+ * and cancelled, so the field never sees it as a line break either.
+ */
+function shiftEnterStartsNewLine(element: HTMLElement, newLine: () => void): () => void {
+  const onKeyDown = (event: KeyboardEvent) => {
+    // Like xterm.js, skip keyCode 229 too: WebKit can deliver the Enter that commits an IME
+    // composition after compositionend, with isComposing false.
+    if (event.key !== "Enter" || event.isComposing || event.keyCode === 229) return;
+    if (!event.shiftKey || event.ctrlKey || event.altKey || event.metaKey) return;
+    event.stopPropagation();
+    event.preventDefault();
+    newLine();
+  };
+  element.addEventListener("keydown", onKeyDown, true);
+  return () => element.removeEventListener("keydown", onKeyDown, true);
+}
+
+/**
  * xterm.js attached to one Session through a `TerminalConnection`, which owns the WebSocket
  * and reconnects by itself with backoff. This fits the terminal to its container, plugs its
  * input and size into the connection, writes the output, and shows "reconnecting…".
@@ -212,6 +232,12 @@ export function TerminalView({
         return true;
       });
       const stopShiftDrag = shiftDragSelects(element);
+      // Sent as typed, so an armed Ctrl applies; like any key that isn't text, it ends the
+      // line Smart typing mirrors.
+      const stopShiftEnter = shiftEnterStartsNewLine(element, () => {
+        terminal.input(KEYS.newLine, true);
+        typedLine.current?.clear();
+      });
       const reports = wheelReports(terminal);
       const stopTouchScroll = touchScrolls(element, reports);
 
@@ -251,6 +277,7 @@ export function TerminalView({
         resized.dispose();
         clipboard.dispose();
         stopShiftDrag();
+        stopShiftEnter();
         stopTouchScroll();
         reports.dispose();
         subscription();
