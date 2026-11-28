@@ -707,41 +707,46 @@ test("the phone launches a Claude Session from the + menu and the dialog", async
   await expect(app.claudeGlyph("session 1")).toBeVisible();
 });
 
+/**
+ * Opens a shell Session running `cat -vet` in raw mode (it prints control characters in
+ * readable form), with the program having asked for bracketed paste, then puts the
+ * on-screen keyboard up: the field focused and the viewport shorter. With `clipboard: false`
+ * the browser can't read the clipboard, as on a page that isn't secure.
+ */
+async function openCatWithKeyboardUp(
+  app: AppPage,
+  kbench: Kbench,
+  {
+    bracketedPaste = true,
+    clipboard = true,
+  }: { bracketedPaste?: boolean; clipboard?: boolean } = {},
+) {
+  await app.openDrawer();
+  await app.createWorkspace(kbench.instance.makeFolder("project"));
+  await app.createSession("project");
+  const terminal = app.terminal("session 1");
+  await app.runMarker(terminal, "shellready");
+  // The shell turns bracketed paste off while a command runs, so the program asks for it.
+  await app.runCommand(
+    terminal,
+    `${bracketedPaste ? "printf '\\e[?2004h'; " : ""}stty raw -echo opost onlcr; echo cat-$((6*7)); cat -vet`,
+    "cat-42",
+  );
+  if (!clipboard) await app.page.evaluate("delete Clipboard.prototype.readText");
+  const input = terminal.getByRole("textbox", { name: "Terminal input" });
+  await input.focus();
+  const viewport = app.page.viewportSize();
+  if (!viewport) throw new Error("no viewport");
+  await app.page.setViewportSize({
+    width: viewport.width,
+    height: viewport.height - 300,
+  });
+  await expect(app.overlayKey(clipboard ? "Paste" : "Enter")).toBeVisible();
+  return { terminal, input };
+}
+
 test.describe("Paste in the keyboard-up overlay", () => {
   test.use({ permissions: ["clipboard-read", "clipboard-write"] });
-
-  /**
-   * Opens a shell Session running `cat -vet` in raw mode (it prints control characters in
-   * readable form), with the program having asked for bracketed paste, then puts the
-   * on-screen keyboard up: the field focused and the viewport shorter.
-   */
-  async function openCatWithKeyboardUp(
-    app: AppPage,
-    kbench: Kbench,
-    options: { bracketedPaste?: boolean } = { bracketedPaste: true },
-  ) {
-    await app.openDrawer();
-    await app.createWorkspace(kbench.instance.makeFolder("project"));
-    await app.createSession("project");
-    const terminal = app.terminal("session 1");
-    await app.runMarker(terminal, "shellready");
-    // The shell turns bracketed paste off while a command runs, so the program asks for it.
-    await app.runCommand(
-      terminal,
-      `${options.bracketedPaste ? "printf '\\e[?2004h'; " : ""}stty raw -echo opost onlcr; echo cat-$((6*7)); cat -vet`,
-      "cat-42",
-    );
-    const input = terminal.getByRole("textbox", { name: "Terminal input" });
-    await input.focus();
-    const viewport = app.page.viewportSize();
-    if (!viewport) throw new Error("no viewport");
-    await app.page.setViewportSize({
-      width: viewport.width,
-      height: viewport.height - 300,
-    });
-    await expect(app.overlayKey("Paste")).toBeVisible();
-    return { terminal, input };
-  }
 
   test("Paste puts the clipboard into the Session as one paste and keeps the keyboard up", async ({
     app,
@@ -834,21 +839,7 @@ test("without clipboard access there is no Paste, and Close keyboard keeps its p
   app,
   kbench,
 }) => {
-  await app.openDrawer();
-  await app.createWorkspace(kbench.instance.makeFolder("project"));
-  await app.createSession("project");
-  const terminal = app.terminal("session 1");
-  await app.runMarker(terminal, "shellready");
-  // A browser that can't read the clipboard, as on a page that isn't secure.
-  await app.page.evaluate("delete Clipboard.prototype.readText");
-  await terminal.getByRole("textbox", { name: "Terminal input" }).focus();
-  const viewport = app.page.viewportSize();
-  if (!viewport) throw new Error("no viewport");
-  await app.page.setViewportSize({
-    width: viewport.width,
-    height: viewport.height - 300,
-  });
-  await expect(app.overlayKey("Enter")).toBeVisible();
+  await openCatWithKeyboardUp(app, kbench, { clipboard: false });
 
   await expect(app.overlayKey("Paste")).toHaveCount(0);
   const close = await app.overlayKey("Close keyboard").boundingBox();

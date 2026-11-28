@@ -127,7 +127,9 @@ function shiftDragSelects(element: HTMLElement): () => void {
  */
 function shiftEnterStartsNewLine(element: HTMLElement, newLine: () => void): () => void {
   const onKeyDown = (event: KeyboardEvent) => {
-    if (event.key !== "Enter" || event.isComposing) return;
+    // Like xterm.js, skip keyCode 229 too: WebKit can deliver the Enter that commits an IME
+    // composition after compositionend, with isComposing false.
+    if (event.key !== "Enter" || event.isComposing || event.keyCode === 229) return;
     if (!event.shiftKey || event.ctrlKey || event.altKey || event.metaKey) return;
     event.stopPropagation();
     event.preventDefault();
