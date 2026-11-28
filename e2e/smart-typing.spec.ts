@@ -199,14 +199,19 @@ test("every key in the overlay shown while the keyboard is up empties the field"
   for (const [letter, key, shown] of [
     ["A", "Esc", "^["],
     ["B", "Tab", "^I"],
-    ["C", "Enter", "^M"],
-    ["D", "Up", "^[[A"],
+    // A New line: a line feed, shown as `$` at the end of the row.
+    ["C", "New line", "$"],
+    ["D", "Enter", "^M"],
+    ["E", "Up", "^[[A"],
   ] as const) {
     await app.page.keyboard.type(letter);
     await app.overlayKey(key).tap();
     await expect(terminal).toContainText(`${letter}${shown}`);
     await expect(field).toHaveValue(FRESH);
+    await expect(field).toBeFocused();
   }
+  // Each key arrived once and alone: the terminal's rows run together in its text.
+  await expect(terminal).toContainText("A^[B^IC$D^ME^[[A");
 });
 
 test("the field is emptied when the keyboard closes, and program output does not empty it", async ({

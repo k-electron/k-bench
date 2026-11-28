@@ -113,7 +113,7 @@ To check it, start a short task in the Worker, then open an Other Session in the
 
 ## Start a new line without sending
 
-Shift+Enter starts a New line in your prompt without sending it, on a physical keyboard on any Device, including a hardware keyboard on an iPhone. Enter sends the prompt, as always. Shift+Enter does the same in every Session, and the program decides what it means: in a shell it usually runs the command, as Enter does.
+Shift+Enter starts a New line in your prompt without sending it, on a physical keyboard on any Device, including a hardware keyboard on an iPhone. In the Phone layout, the [New line key](using-k-bench.md#the-phone-layout) (⇧⏎) does the same. Enter sends the prompt, as always. A New line means the same in every Session, and the program decides what it means: in a shell it usually runs the command, as Enter does.
 
 ## Driving Claude Code from your phone
 
@@ -122,6 +122,7 @@ The New Claude dialog works in the Phone layout, and the [Extra keys](using-k-be
 | Key                        | What it does in Claude Code                                                                                                                                                                          |
 | -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **⎋** (Esc)                | Interrupts Claude mid-response so you can redirect it, closes a dialog, and declines a permission prompt. Tap it twice, quickly, to clear your draft or, with an empty prompt, open the rewind menu. |
+| **⇧⏎** (New line)          | [Starts a new line](#start-a-new-line-without-sending) in your prompt without sending it.                                                                                                            |
 | **⇤** (Shift-Tab)          | Cycles Claude Code's permission modes.                                                                                                                                                               |
 | **Ctrl**, then `c`         | Interrupts a running operation. With nothing running, the first press clears your prompt and a second one exits Claude Code, so don't repeat it by habit.                                            |
 | **Ctrl**, then `o`         | In Focus view, shows everything Claude Code is hiding.                                                                                                                                               |

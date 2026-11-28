@@ -8,7 +8,7 @@ Add notes under Unreleased as you change things. `pnpm release <version>` moves 
 
 ### Added
 
-- Shift+Enter starts a New line in every Session, on any Device, so Claude Code starts a new line in your prompt instead of sending it. Enter still sends, and in a shell Shift+Enter usually runs the command, as Enter does.
+- Shift+Enter on any Device, and the New line key (⇧⏎) in the Extra keys while the on-screen keyboard is up, start a New line in every Session, so Claude Code starts a new line in your prompt instead of sending it. Enter still sends, and in a shell a New line usually runs the command, as Enter does.
 
 ## [0.6.0] - 2026-11-27
 
