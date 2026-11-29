@@ -143,8 +143,12 @@ describe("A Claude Session's Model and Context used", () => {
       description: "the first report",
     });
 
-    // Early in a conversation Claude Code sends `used_percentage` as null.
-    await runFakeStatusLine(terminal, report({ model: "Sonnet 5", used: null }));
+    // Before a new process's first reply, such as after a restart that resumes, Claude Code
+    // sends `used_percentage` as null and no tokens.
+    await runFakeStatusLine(
+      terminal,
+      report({ model: "Sonnet 5", used: null, tokens: 0, window: 200_000 }),
+    );
     await pollUntil(
       async () =>
         sessionIn(await server.state(), session.id)?.report?.model === "Sonnet 5" ||
