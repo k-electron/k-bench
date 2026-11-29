@@ -145,7 +145,9 @@ test("the expanded sidebar shows a ring without a number on each reporting Claud
   // The row is too short to read a number in its ring; the tooltip gives it instead.
   await expect(ring).not.toHaveText(/\d/);
   await ring.hover();
-  await expect(page.getByRole("tooltip")).toHaveText("Opus 5.5 · 84k of 200k tokens");
+  await expect(page.getByRole("tooltip")).toHaveText(
+    "42% used · Opus 5.5 · 84k of 200k tokens",
+  );
   // A Claude Session that hasn't reported yet, and a shell, show none.
   await expect(app.sessionContextUsed("Worker")).toHaveCount(0);
   await expect(app.sessionContextUsed("session 1")).toHaveCount(0);

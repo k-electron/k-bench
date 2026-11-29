@@ -47,7 +47,10 @@ export function ContextUsedMeter({
   variant: ContextUsedVariant;
   /** Show the Model and tokens in a tooltip on hover and focus (desktop only). */
   tooltip: boolean;
-  /** Whether a ring shows the share in its centre; turn it off where the ring is too small to read. */
+  /**
+   * Whether a ring shows the share in its centre; turn it off where the ring is too small to
+   * read, and its tooltip gives the share instead.
+   */
   showNumber?: boolean;
   /** Sizes a ring, such as `size-6`; it is otherwise 32px, as the Usage limit rings are. */
   ringClassName?: string;
@@ -79,10 +82,17 @@ export function ContextUsedMeter({
     </div>
   );
   if (!tooltip) return meter;
+  // A ring without its number gives the share in its tooltip instead, unless the detail is
+  // already only the share.
+  const share = `${view.used}% used`;
+  const detail =
+    variant === "ring" && !showNumber && view.detail !== share
+      ? `${share} · ${view.detail}`
+      : view.detail;
   return (
     <Tooltip>
       <TooltipTrigger asChild>{meter}</TooltipTrigger>
-      <TooltipContent side="bottom">{view.detail}</TooltipContent>
+      <TooltipContent side="bottom">{detail}</TooltipContent>
     </Tooltip>
   );
 }
