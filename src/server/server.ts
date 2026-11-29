@@ -11,6 +11,7 @@ import { StateFeed } from "./state-feed.ts";
 import { Store } from "./store.ts";
 import { TerminalSockets } from "./terminal.ts";
 import { TmuxDriver } from "./tmux.ts";
+import { UsageReadings, usageReadingsDir } from "./usage-readings.ts";
 
 export interface ServerOptions {
   /** Folder holding the built front end to serve. Omit to serve the API only. */
@@ -34,10 +35,22 @@ export async function startServer(
   options: ServerOptions = {},
 ): Promise<RunningServer> {
   const store = new Store(config.dataDir);
-  const tmux = new TmuxDriver(config.tmuxSocket, config.claudeProgram);
+  const readingsDir = usageReadingsDir(config.dataDir);
+  const tmux = new TmuxDriver(config.tmuxSocket, {
+    program: config.claudeProgram,
+    userSettingsDir: config.claudeUserSettingsDir,
+    readingsDir,
+  });
   const service = new Service(store, tmux, { workingQuietMs: config.workingQuietMs });
   // Anything on the socket that the store does not know is left over: clean it up first.
   await service.reconcile();
+  // Readings Claude Sessions left while k-bench was down.
+  const readings = new UsageReadings(readingsDir, store);
+  try {
+    readings.take();
+  } catch (error) {
+    console.error("could not take a Usage limits reading", error);
+  }
   // A tmux server that outlived the previous k-bench gets this version's hooks.
   await tmux.configure();
   const attachments = new Attachments(tmux, service);
@@ -55,6 +68,14 @@ export async function startServer(
     following = following
       .then(() => service.reconcile())
       .catch((error) => console.error("could not follow a Claude conversation", error));
+  });
+  // Likewise a Usage limits reading, on the same chain.
+  const usageLimits = tmux.watchUsageLimits(() => {
+    following = following
+      .then(() => {
+        if (readings.take()) feed.notify();
+      })
+      .catch((error) => console.error("could not take a Usage limits reading", error));
   });
 
   // The guard sits in front of everything the server answers, so no route or static file
@@ -106,6 +127,7 @@ export async function startServer(
       await bells.stop();
       await activity.stop();
       await conversations.stop();
+      await usageLimits.stop();
       await following;
       events.closeAll();
       // From here on no tmux client this server started is running or starting.

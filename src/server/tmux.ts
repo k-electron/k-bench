@@ -11,7 +11,15 @@ import {
   CONVERSATION_CHANNEL,
   CONVERSATION_OPTION,
   claudeCommand,
+  type StatusLineSetup,
+  USAGE_CHANNEL,
 } from "./claude.ts";
+
+/** How Claude Code is launched on this Host: its program, and its status line's folders. */
+export interface ClaudeHost extends StatusLineSetup {
+  /** The program a Claude Session runs (`InstanceConfig.claudeProgram`). */
+  program: string;
+}
 
 const execFileAsync = promisify(execFile);
 
@@ -200,12 +208,12 @@ export class TmuxDriver {
   /** Channel watches, which a new tmux server must wake (see `watchBells`). */
   private readonly watches = new Set<ChannelWatcher>();
 
-  /** The program a Claude Session runs (`InstanceConfig.claudeProgram`). */
-  private readonly claudeProgram: string;
+  /** How a Claude Session is launched on this Host; without it, only shells can start. */
+  private readonly claude: ClaudeHost | undefined;
 
-  constructor(socket: string, claudeProgram = "claude") {
+  constructor(socket: string, claude?: ClaudeHost) {
     this.socket = socket;
-    this.claudeProgram = claudeProgram;
+    this.claude = claude;
   }
 
   private env(): NodeJS.ProcessEnv {
@@ -239,14 +247,20 @@ export class TmuxDriver {
    * or, given `claude`, Claude Code.
    */
   async createSession(id: string, folder: string, claude?: ClaudeLaunch): Promise<void> {
-    const command = claude
-      ? claudeCommand({
-          folder,
-          shell: ownerShell(),
-          program: this.claudeProgram,
-          launch: claude,
-        })
-      : sessionCommand(folder);
+    let command: string[];
+    if (claude) {
+      if (!this.claude) throw new Error("this TmuxDriver can't launch Claude Code");
+      const { program, ...statusLine } = this.claude;
+      command = claudeCommand({
+        folder,
+        shell: ownerShell(),
+        program,
+        statusLine,
+        launch: claude,
+      });
+    } else {
+      command = sessionCommand(folder);
+    }
     await this.run(...serverConfiguration(), [
       "new-session",
       "-d",
@@ -298,6 +312,16 @@ export class TmuxDriver {
    */
   watchActivity(onChange: () => void): ChannelWatch {
     return this.watchChannel(ACTIVITY_CHANNEL, onChange);
+  }
+
+  /**
+   * Calls `onChange` soon after Claude Code in any Claude Session leaves a Usage limits
+   * reading (and now and then when none did), until stopped; `UsageReadings` then has it.
+   * Like the Bells, signals are missed only while no tmux server runs; the reading itself
+   * waits in its folder.
+   */
+  watchUsageLimits(onChange: () => void): ChannelWatch {
+    return this.watchChannel(USAGE_CHANNEL, onChange);
   }
 
   private watchChannel(channel: string, onChange: () => void): ChannelWatch {

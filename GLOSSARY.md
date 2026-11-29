@@ -84,6 +84,14 @@ _Avoid_: done, finished, inactive, ready
 A Claude Code conversation. A Claude Session runs one at a time and knows it by its conversation ID. One started by hand in an ordinary Session is invisible to k-bench.
 _Avoid_: session, Claude session id (use conversation ID)
 
+**Usage limits**:
+How much of the owner's Claude plan is used, as a share of each of two windows: the **5-hour limit** and the **Weekly limit**. They belong to the owner, not to any **Session**, and k-bench learns them only from its **Claude Sessions**.
+_Avoid_: session limit, quota, rate limit, credits
+
+**Pace**:
+How far a **Usage limit**'s share used is ahead of or behind the share of its window that has passed. Ahead of Pace means the limit will run out before its window resets.
+_Avoid_: burn rate, velocity
+
 **Pane**:
 One of two side-by-side slots in the main view, outside the **Phone layout**. The left Pane always shows the Prime. The right Pane shows the Worker, or another of the Workspace's Sessions that the owner opened there. In the **Phone layout** there is a single Pane.
 _Avoid_: split, window

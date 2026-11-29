@@ -1,10 +1,13 @@
 /**
  * Launching Claude Code for a Claude Session (ADR-0005). k-bench starts it through its
  * documented command-line flags and learns which conversation it is on, and whether it is
- * Working, Waiting or Idle, through silent hooks, so everything k-bench knows about Claude Code is in
- * this file: the flags it passes, the hooks, and the launcher script that runs it.
+ * Working, Waiting or Idle, through silent hooks, and the owner's Usage limits through its
+ * status line, so everything k-bench knows about Claude Code is in this file: the flags it
+ * passes, the hooks, the status line wrapper, and the launcher script that runs it.
  */
 
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import {
   DEFAULT_LAUNCH_OPTIONS,
   LAUNCH_CHOICES,
@@ -204,18 +207,172 @@ function launchHooks(): Record<string, HookGroups> {
   return hooks;
 }
 
+/** Where the status line wrapper finds what it needs on the Host. */
+export interface StatusLineSetup {
+  /** The folder of the owner's user-level Claude Code settings (`claudeUserSettingsDir`). */
+  userSettingsDir: string;
+  /** The folder the wrapper leaves each reading in, for k-bench to take (`UsageReadings`). */
+  readingsDir: string;
+}
+
 /**
- * The `--settings` every launch passes: k-bench's hooks, Claude Code's `dark` theme and, with
- * Focus view on, its keys. The theme is fixed, not a Launch option: the owner's own theme may
- * be `light`, which colours some text near-black, unreadable on k-bench's dark terminal.
- * Focus view needs both keys: it does nothing without the fullscreen renderer, and
- * fullscreen is not the default on every machine. `--settings` applies to that launch only
- * and adds to the owner's own settings and hooks, or outranks them, leaving their files
+ * The tmux `wait-for` channel the status line wrapper signals once it has left a reading in
+ * the readings folder (see `TmuxDriver.watchUsageLimits`).
+ */
+export const USAGE_CHANNEL = "kb-usage-changed";
+
+/** The owner's own status line, from their Claude Code settings. */
+interface OwnerStatusLine {
+  command: string;
+  padding?: number;
+  refreshInterval?: number;
+}
+
+/**
+ * The status line Claude Code would run in `folder` without k-bench: the one in the first of
+ * the local, project and user settings that sets one, as Claude Code ranks them. Null when
+ * none does, and "unreadable" when any of those files exists but can't be read or parsed, or
+ * its status line isn't a command: k-bench then can't tell which one Claude Code would run.
+ */
+function ownerStatusLine(
+  folder: string,
+  userSettingsDir: string,
+): OwnerStatusLine | null | "unreadable" {
+  const files = [
+    join(folder, ".claude", "settings.local.json"),
+    join(folder, ".claude", "settings.json"),
+    join(userSettingsDir, "settings.json"),
+  ];
+  let found: OwnerStatusLine | null = null;
+  for (const file of files) {
+    let settings: unknown;
+    try {
+      settings = JSON.parse(readFileSync(file, "utf8"));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") continue;
+      return "unreadable";
+    }
+    if (typeof settings !== "object" || settings === null) return "unreadable";
+    const statusLine = (settings as { statusLine?: unknown }).statusLine;
+    if (statusLine === undefined || found) continue;
+    if (typeof statusLine !== "object" || statusLine === null) return "unreadable";
+    const { command, padding, refreshInterval } = statusLine as Record<string, unknown>;
+    if (typeof command !== "string") return "unreadable";
+    found = {
+      command,
+      ...(typeof padding === "number" ? { padding } : {}),
+      ...(typeof refreshInterval === "number" ? { refreshInterval } : {}),
+    };
+  }
+  return found;
+}
+
+/** `text` as a single-quoted `sh` word, so nothing in it is expanded or run. */
+function shellWord(text: string): string {
+  return `'${text.replaceAll("'", `'\\''`)}'`;
+}
+
+/**
+ * The status line command every launch sets, which Claude Code runs with its status line
+ * input (a JSON object) on stdin. When the input carries `rate_limits`, it leaves the input
+ * for k-bench in the readings folder, one file per pane named after it (written beside, then
+ * moved in, so k-bench never reads half of one), and signals the channel. Then it runs the
+ * owner's own status line on the same input, so it prints exactly what that prints and exits
+ * with its status; with no owner status line it prints nothing.
+ *
+ * It is plain POSIX `sh` with no `jq`, like the hooks: the server, not the shell, reads the
+ * JSON. k-bench's own steps are silenced and can't fail the run. The input is read whole and
+ * kept byte for byte: a command substitution drops trailing newlines, so a mark is read after
+ * it and dropped. The owner's command and the folder are single-quoted words, never spliced
+ * in as script.
+ */
+function statusLineCommand(owner: string | undefined, readingsDir: string): string {
+  return [
+    `input=$(cat; printf x); input=\${input%x};`,
+    `case $input in *'"rate_limits"'*) {`,
+    `dir=${shellWord(readingsDir)}; pane=\${TMUX_PANE#%}; tmp="$dir/.$$.tmp";`,
+    `printf '%s' "$input" >"$tmp" && mv -f "$tmp" "$dir/\${pane:-$$}.json" &&`,
+    `tmux wait-for -S ${USAGE_CHANNEL} || rm -f "$tmp";`,
+    "} >/dev/null 2>&1;; esac;",
+    owner === undefined ? "exit 0" : `printf '%s' "$input" | sh -c ${shellWord(owner)}`,
+  ].join(" ");
+}
+
+/**
+ * The `statusLine` every launch sets: the wrapper above around the owner's own status line,
+ * with its `padding` and `refreshInterval`. Undefined when the owner's settings can't be
+ * read, so their status line, whatever it is, stays in charge and only the Usage limits stop.
+ */
+function launchStatusLine(folder: string, setup: StatusLineSetup): object | undefined {
+  const owner = ownerStatusLine(folder, setup.userSettingsDir);
+  if (owner === "unreadable") return undefined;
+  return {
+    type: "command",
+    command: statusLineCommand(owner?.command, setup.readingsDir),
+    ...(owner?.padding === undefined ? {} : { padding: owner.padding }),
+    ...(owner?.refreshInterval === undefined
+      ? {}
+      : { refreshInterval: owner.refreshInterval }),
+  };
+}
+
+/** One Usage limit as a status line input reports it, in milliseconds since the epoch. */
+export interface UsageReading {
+  usedPercentage: number;
+  resetsAt: number;
+}
+
+/**
+ * The Usage limits a status line input reports: `rate_limits.five_hour` and
+ * `rate_limits.seven_day`, each `{ used_percentage, resets_at }` (epoch seconds). Claude Code
+ * leaves out `rate_limits` on some plans and before the first reply, and a window once it has
+ * reset, so either may be missing. Anything malformed is left out too (ADR-0005): a window
+ * counts only with a finite `used_percentage` and `resets_at`.
+ */
+export function readUsageLimits(input: string): {
+  fiveHour?: UsageReading;
+  weekly?: UsageReading;
+} {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(input);
+  } catch {
+    return {};
+  }
+  const limits = field(parsed, "rate_limits");
+  const window = (name: string): UsageReading | undefined => {
+    const value = field(limits, name);
+    const used = field(value, "used_percentage");
+    const resets = field(value, "resets_at");
+    if (!Number.isFinite(used) || !Number.isFinite(resets)) return undefined;
+    return { usedPercentage: used as number, resetsAt: (resets as number) * 1000 };
+  };
+  const fiveHour = window("five_hour");
+  const weekly = window("seven_day");
+  return { ...(fiveHour && { fiveHour }), ...(weekly && { weekly }) };
+}
+
+/** `value[name]` when `value` is a JSON object, else undefined. */
+function field(value: unknown, name: string): unknown {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)[name]
+    : undefined;
+}
+
+/**
+ * The `--settings` every launch passes: k-bench's hooks, its status line, Claude Code's
+ * `dark` theme and, with Focus view on, its keys. The theme is fixed, not a Launch option:
+ * the owner's own theme may be `light`, which colours some text near-black, unreadable on
+ * k-bench's dark terminal. Focus view needs both keys: it does nothing without the
+ * fullscreen renderer, and fullscreen is not the default on every machine. `--settings`
+ * applies to that launch only and adds to the owner's own settings and hooks, or outranks
+ * them (the status line replaces theirs, which the wrapper then runs), leaving their files
  * unchanged.
  */
-function launchSettings(focusView: boolean): string {
+function launchSettings(focusView: boolean, statusLine: object | undefined): string {
   return JSON.stringify({
     hooks: launchHooks(),
+    ...(statusLine ? { statusLine } : {}),
     theme: "dark",
     ...(focusView ? { viewMode: "focus", tui: "fullscreen" } : {}),
   });
@@ -225,16 +382,19 @@ function launchSettings(focusView: boolean): string {
  * The flags that follow the one naming the conversation. This is where Launch options become
  * flags: a Default option adds nothing. Advisor Off is not a flag (there is none): the
  * launcher sets `CLAUDE_CODE_DISABLE_ADVISOR_TOOL=1` for it. `--settings` is always passed,
- * for k-bench's hooks and the dark theme.
+ * for k-bench's hooks, its status line and the dark theme.
  */
-function launchOptionArguments(options: LaunchOptions): string[] {
+function launchOptionArguments(
+  options: LaunchOptions,
+  statusLine: object | undefined,
+): string[] {
   const { model, effort, advisor, focusView } = options;
   return [
     ...(model === "default" ? [] : ["--model", model]),
     ...(effort === "default" ? [] : ["--effort", effort]),
     ...(advisor === "default" || advisor === "off" ? [] : ["--advisor", advisor]),
     "--settings",
-    launchSettings(focusView),
+    launchSettings(focusView, statusLine),
   ];
 }
 
@@ -305,9 +465,10 @@ export function claudeCommand(input: {
   folder: string;
   shell: string;
   program: string;
+  statusLine: StatusLineSetup;
   launch: ClaudeLaunch;
 }): string[] {
-  const { folder, shell, program, launch } = input;
+  const { folder, shell, program, statusLine, launch } = input;
   return [
     "/bin/zsh",
     "-f",
@@ -330,6 +491,6 @@ export function claudeCommand(input: {
     launch.options.advisor === "off" ? "1" : "0",
     launch.mode,
     launch.conversationId,
-    ...launchOptionArguments(launch.options),
+    ...launchOptionArguments(launch.options, launchStatusLine(folder, statusLine)),
   ];
 }

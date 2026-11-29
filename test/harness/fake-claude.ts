@@ -1,5 +1,6 @@
 import { chmodSync, copyFileSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { pollUntil } from "./poll.ts";
 import type { TerminalClient } from "./terminal.ts";
 
 const STUB = join(import.meta.dirname, "fake-claude.sh");
@@ -56,6 +57,43 @@ export async function fakeClaudeSettings(
 ): Promise<Record<string, unknown> | undefined> {
   const line = /claude-stub settings: ([^\r\n]+)/.exec(await lastStart(terminal));
   return line ? JSON.parse(line[1] as string) : undefined;
+}
+
+/**
+ * The status line setting the fake Claude Code started with, without its command (k-bench's
+ * wrapper), or "none" when the settings set no status line. Like `fakeClaudeArgs`, it is the
+ * attempt that started.
+ */
+export async function fakeClaudeStatusLineSetting(
+  terminal: TerminalClient,
+): Promise<Record<string, unknown> | "none"> {
+  const line = /claude-stub status line setting: ([^\r\n]+)/.exec(
+    await lastStart(terminal),
+  );
+  if (!line) throw new Error("the fake Claude Code printed no status line setting");
+  return line[1] === "none" ? "none" : JSON.parse(line[1] as string);
+}
+
+const STATUS_LINE_OUTPUT = /claude-stub statusline: ([^\r\n]*)\r?\n/g;
+
+/**
+ * Runs the status line in the fake Claude Code with `input` (JSON, kept short: it is typed
+ * as one line) on stdin, as Claude Code does, and returns what it printed.
+ */
+export async function runFakeStatusLine(
+  terminal: TerminalClient,
+  input: string,
+): Promise<string> {
+  const before = [...terminal.output.matchAll(STATUS_LINE_OUTPUT)].length;
+  terminal.run(`statusline ${input}`);
+  const run = await pollUntil(
+    () => {
+      const runs = [...terminal.output.matchAll(STATUS_LINE_OUTPUT)];
+      return runs.length > before ? runs.at(-1) : undefined;
+    },
+    { description: `the status line to run on ${input}` },
+  );
+  return run[1] as string;
 }
 
 /**

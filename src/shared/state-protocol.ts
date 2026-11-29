@@ -57,6 +57,26 @@ export interface WorkspaceState {
   sessions: SessionState[];
   rightPane: RightPaneState;
 }
+
+/**
+ * The last reading of one of the owner's Usage limits, as facts. The browser works out what
+ * it shows from these and the time. Every time is in milliseconds since the epoch.
+ */
+export interface UsageLimit {
+  /** The share of the limit's window used, as Claude Code reported it: 0 to 100. */
+  usedPercentage: number;
+  /** When the limit's window resets. */
+  resetsAt: number;
+  /** When k-bench received the reading. */
+  receivedAt: number;
+}
+
+/** The owner's two Usage limits, each null until k-bench has had a reading of it. */
+export interface UsageLimits {
+  fiveHour: UsageLimit | null;
+  weekly: UsageLimit | null;
+}
+
 export interface State {
   workspaces: WorkspaceState[];
   /**
@@ -64,6 +84,8 @@ export interface State {
    * else the first by position. Null when there are no Workspaces.
    */
   openWorkspaceId: string | null;
+  /** The owner's Usage limits, the same on every Device. */
+  usageLimits: UsageLimits;
 }
 
 /**

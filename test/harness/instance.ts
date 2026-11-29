@@ -271,6 +271,9 @@ export class TestInstance {
       // Never the real `claude`: the Claude Code boundary is a stub (test/harness/fake-claude.sh).
       claudeProgram: installFakeClaude(this.root),
       workingQuietMs: 15_000,
+      // Never the owner's real ~/.claude. Hidden like the stub, and absent until a test
+      // writes owner settings there (see `writeSettings` in test/usage-limits.test.ts).
+      claudeUserSettingsDir: join(this.root, ".claude-user"),
       ...overrides,
     };
   }

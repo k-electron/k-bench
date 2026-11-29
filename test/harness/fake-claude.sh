@@ -5,7 +5,9 @@
 #
 # It prints what it was started with (the folder it runs in, each argument, whether the
 # advisor is turned off). `--settings` and its value are not printed as arguments: it prints
-# the settings without their hooks as one `claude-stub settings:` line instead, and runs the
+# the settings without their hooks or status line as one `claude-stub settings:` line
+# instead, then the status line setting without its command as one `claude-stub status line
+# setting:` line (`none` when there is none), and runs the
 # settings' hook commands as Claude Code does, with the event's JSON on stdin (`session_id`,
 # `hook_event_name` and the event's own fields). SessionStart runs at start (source
 # `startup`, or `resume` for --resume) and on `clear`. Claude Code adds what a SessionStart
@@ -32,6 +34,9 @@
 #   subagent-ask-permission
 #                   a subagent asks permission to use Bash (PermissionRequest carrying its
 #                   `agent_id`)
+#   statusline JSON runs the settings' status line command with JSON on stdin, as Claude
+#                   Code does, and prints what it printed as `claude-stub statusline:
+#                   <output>` (nothing after the colon when there is no status line)
 #   print N         prints a `claude-stub printing` line every quarter second for N seconds,
 #                   then `claude-stub printed`, running no hooks: a tool's output in a turn,
 #                   or one of the redraws Claude Code makes now and then between turns
@@ -63,9 +68,19 @@ for arg in "$@"; do
 done
 [ -e "$here/ignore-settings" ] && settings=
 
+# The settings $1 with the key $2 removed; unchanged when they have no such key.
+without() {
+  printf '%s' "$1" | plutil -remove "$2" -o - - 2>/dev/null || printf '%s' "$1"
+}
+
 if [ -n "$settings" ]; then
-  echo "claude-stub settings: $(printf '%s' "$settings" | plutil -remove hooks -o - - 2>/dev/null ||
-    printf '%s' "$settings")"
+  echo "claude-stub settings: $(without "$(without "$settings" hooks)" statusLine)"
+  if printf '%s' "$settings" | plutil -extract statusLine raw -o - - >/dev/null 2>&1; then
+    echo "claude-stub status line setting: $(printf '%s' "$settings" |
+      plutil -remove statusLine.command -o - - | plutil -extract statusLine json -o - -)"
+  else
+    echo "claude-stub status line setting: none"
+  fi
 fi
 
 # Whether a hook group's matcher $1 matches the tool name $2.
@@ -190,6 +205,12 @@ while IFS= read -r line; do
       run_hooks SubagentStop \
         "$(printf '{"session_id":"%s","hook_event_name":"SubagentStop","stop_hook_active":false,"agent_id":"agent-stub","agent_type":"general-purpose"}' "$id")"
       echo "claude-stub subagent finished"
+      ;;
+    "statusline "*)
+      command=$(printf '%s' "$settings" | plutil -extract statusLine.command raw -o - - 2>/dev/null)
+      output=
+      [ -n "$command" ] && output=$(printf '%s' "${line#statusline }" | sh -c "$command")
+      echo "claude-stub statusline: $output"
       ;;
     "print "*)
       end=$(($(date +%s) + ${line#print }))

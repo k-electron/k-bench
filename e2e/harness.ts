@@ -376,6 +376,16 @@ export class AppPage {
     await expect(this.breadcrumb(here)).toHaveAttribute("aria-current", "location");
   }
 
+  /** A Usage limit's meter in the sidebar (or the phone's drawer), by name: "5-hour limit" or "Weekly limit". */
+  usageLimit(name: "5-hour limit" | "Weekly limit"): Locator {
+    return this.sidebar.getByRole("meter", { name, exact: true });
+  }
+
+  /** Every Usage limit's meter in the sidebar. */
+  get usageLimits(): Locator {
+    return this.sidebar.getByRole("meter");
+  }
+
   /** A Workspace's heading in the sidebar. */
   workspace(name: string): Locator {
     return this.sidebar.getByRole("heading", { name, exact: true });
