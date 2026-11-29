@@ -40,9 +40,10 @@ interface Sample {
  * the same way while gliding adds to the speed, capped at a screenful of lines per frame.
  * A touch during a glide stops it and is otherwise swallowed: no tap reaches the terminal.
  *
- * Any other touch of one finger that lifts close to where it landed, without gliding, is a
- * tap. `tap` may claim it by returning true, and then the browser makes no click of it: no
- * focus, no on-screen keyboard, nothing for the terminal. An unclaimed tap goes on as before.
+ * Any other touch of one finger that lifts close to where it landed is a tap. `tap` may claim
+ * it by returning true, and then the browser makes no click of it (no focus, no on-screen
+ * keyboard, nothing for the terminal) and the finger's slight drift starts no glide. An
+ * unclaimed tap goes on as before.
  * Returns a function that stops listening and ends any glide.
  */
 export function touchScrolls(
@@ -165,8 +166,8 @@ export function touchScrolls(
     const tapped = tapFrom !== undefined;
     tapFrom = undefined;
     const lifted = event.changedTouches[0];
-    if (Math.abs(speed) >= MIN_GLIDE_SPEED) startGlide(speed);
-    else if (tapped && lifted && tap(lifted)) event.preventDefault();
+    if (tapped && lifted && tap(lifted)) event.preventDefault();
+    else if (Math.abs(speed) >= MIN_GLIDE_SPEED) startGlide(speed);
   };
 
   const onCancel = () => {
