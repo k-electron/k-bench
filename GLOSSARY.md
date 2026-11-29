@@ -64,6 +64,10 @@ _Avoid_: dead, closed, killed
 A Session's earlier output, beyond what fits on screen, that the owner can scroll back through.
 _Avoid_: scrollback, buffer
 
+**Link**:
+A web address in a Session's output that the owner can open in a new browser tab: with Cmd-click outside the **Phone layout**, or a tap in it. File paths and other addresses that only make sense on the Host are not Links.
+_Avoid_: URL, hyperlink
+
 **Bell**:
 A Session's request for attention, raised when the Session's program rings the terminal bell and cleared once the owner views that Session.
 _Avoid_: notification, alert, activity

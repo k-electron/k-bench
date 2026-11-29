@@ -6,6 +6,10 @@ Add notes under Unreleased as you change things. `pnpm release <version>` moves 
 
 ## [Unreleased]
 
+### Added
+
+- `⌘`-click a Link in a Session's output, or tap it in the Phone layout, to open it in a new browser tab. Restart a Claude Session started before this release for Claude Code to mark its Links.
+
 ## [0.8.0] - 2026-11-28
 
 ### Added

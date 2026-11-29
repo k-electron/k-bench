@@ -146,7 +146,9 @@ function serverConfiguration(): string[][] {
     ["set", "-g", "status", "off"],
     ["set", "-g", "mouse", "on"],
     ["set", "-g", "set-clipboard", "on"],
-    ["set", "-g", "terminal-features[100]", "xterm*:clipboard"],
+    // Passes OSC 52 copies out to the browser terminal, and terminal hyperlinks (OSC 8), which
+    // tmux otherwise strips, so the browser can open them as Links.
+    ["set", "-g", "terminal-features[100]", "xterm*:clipboard:hyperlinks"],
     ["set", "-g", "history-limit", "50000"],
     // One line of History per wheel report, so a phone's swipe can follow the finger line
     // by line. The web app sends several reports per desktop wheel step to keep that feel
@@ -274,6 +276,9 @@ export class TmuxDriver {
       PREFIX + id,
       "-c",
       folder,
+      // Why, and why per Session: `tmux.ts` in `docs/internals/layout.md`.
+      "-e",
+      "FORCE_HYPERLINK=1",
       "--",
       ...command,
     ]);

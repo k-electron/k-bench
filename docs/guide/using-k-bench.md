@@ -98,6 +98,7 @@ Each Session keeps up to 50,000 lines of History on your Mac, so it is there how
 - **Scroll** with the mouse wheel or trackpad. Scroll back to the bottom, or press `q`, to return to the live screen. In the Phone layout, drag with one finger, or flick to glide.
 - **Copy** by dragging over text with the mouse: it is copied when you let go. If that doesn't work in your browser, hold **Shift** while you drag, then copy with `⌘C`.
 - The Phone layout has no way to select text. Use a desktop browser to copy from a Session.
+- **Open a Link** on a desktop with `⌘`-click (Ctrl-click off a Mac). It opens in a new browser tab, and the Session never sees the click. A Link the program marks opens whole even when it wraps. A web address printed as plain text is a Link too, unless it runs to the right edge: it has probably wrapped, and would open cut off. A plain click or a drag works as on any other text. Sessions start with `FORCE_HYPERLINK=1` so that Claude Code marks its Links; a Claude Session started before you upgraded needs a restart for that.
 
 For what Focus view does to the History, see [Focus view](claude-code.md#focus-view).
 
@@ -111,7 +112,7 @@ On a narrow screen, such as a phone's, k-bench shows one Session of the Open Wor
 - **The title sheet.** Tap the title at the top to switch between the Open Workspace's Sessions without the drawer.
 - **Dots** in the top bar: a dot on the title means another Session of this Workspace has a Bell, and a dot on the menu button means a Session of another Workspace has a Bell or is [Waiting](claude-code.md#see-what-a-claude-session-is-doing).
 - The Session the Phone layout shows is kept apart from the right Pane on your desktop, so the two never fight.
-- **The on-screen keyboard** comes up only when you tap the terminal. Showing another Session, choosing a Workspace, loading the page and creating a Session leave it down, and the Extra keys still reach the Session on screen.
+- **The on-screen keyboard** comes up only when you tap the terminal. Showing another Session, choosing a Workspace, loading the page and creating a Session leave it down, and the Extra keys still reach the Session on screen. Tapping a Link opens it in a new browser tab instead, and leaves the keyboard down.
 - **The Extra keys** along the bottom are Esc (⎋), Tab (⇥), Shift-Tab (⇤), Ctrl, the four arrows and Enter (⏎). **Ctrl** is one-shot: it applies to the next key you press, on the Extra keys or the on-screen keyboard. While the on-screen keyboard is up, only a few of the Extra keys show, in the terminal's top-right corner, with a key to close the keyboard. Close it to get Ctrl and Shift-Tab back.
 - **New line** (⇧⏎), among the keys shown while the keyboard is up, [starts a New line without sending](claude-code.md#start-a-new-line-without-sending).
 - **Paste**, among the keys shown while the keyboard is up, pastes your clipboard's text into the Session. It appears only where the browser lets a page read the clipboard. On an iPhone, the system may ask you to tap "Paste" first.
