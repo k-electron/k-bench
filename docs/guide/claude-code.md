@@ -96,6 +96,8 @@ k-bench reads them from the status line of the Claude Code it launches. It sets 
 
 The last reading of each limit is [kept on your Mac](using-k-bench.md#what-is-kept-where). A new reading comes only from a Claude Session k-bench launched, after each reply. Use of Claude elsewhere, on claude.ai, in another terminal or on another machine, shows at the next reply in a Claude Session here. Like the hooks, the status line doesn't run in a folder you haven't trusted.
 
+Claude Code sends no new reading of a limit once its window resets, so when a limit's reset time passes, the sidebar greys it, keeping its last numbers, until the next reply brings a new one. Each limit greys on its own, and only then: a reading from an hour ago that is still inside its window stays in colour, because an old reading only means there has been no reply here since.
+
 ## Typing `claude` in an ordinary Session
 
 A **New shell** Session is a shell. If you type `claude` in it, k-bench doesn't notice: the Session gets no sparkle and no resume. After a logout or a restart you get a fresh shell, and bring the conversation back with Claude Code's own `/resume`. Use **New Claude…** when you want k-bench to launch and resume Claude Code for you.
