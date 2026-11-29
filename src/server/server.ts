@@ -46,7 +46,11 @@ export async function startServer(
   await service.reconcile();
   // Readings Claude Sessions left while k-bench was down.
   const readings = new UsageReadings(readingsDir, store);
-  readings.take();
+  try {
+    readings.take();
+  } catch (error) {
+    console.error("could not take a Usage limits reading", error);
+  }
   // A tmux server that outlived the previous k-bench gets this version's hooks.
   await tmux.configure();
   const attachments = new Attachments(tmux, service);

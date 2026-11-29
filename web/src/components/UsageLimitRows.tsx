@@ -38,15 +38,15 @@ export function UsageLimitRows({ limits }: { limits: UsageLimits | undefined }) 
             >
               {limit.used}%
             </span>
-            {limit.maxed ? (
+            {limit.outOfDate ? null : limit.maxed ? (
               <span className="font-medium text-destructive">Maxed</span>
-            ) : limit.paceText !== null && limit.pace !== null ? (
+            ) : (
               <span className={cn("tabular-nums", paceColour(limit.pace))}>
                 {limit.paceText}
               </span>
-            ) : null}
+            )}
             <span className="ml-auto text-muted-foreground tabular-nums">
-              {limit.resetsIn ?? `reset ${limit.resetAgo}`}
+              {limit.outOfDate ? `reset ${limit.resetAgo}` : limit.resetsIn}
             </span>
           </div>
           <div className="relative">
@@ -55,7 +55,7 @@ export function UsageLimitRows({ limits }: { limits: UsageLimits | undefined }) 
               aria-hidden
               className={cn("h-1 bg-foreground/10", USAGE_LEVEL_COLOURS[limit.level].bar)}
             />
-            {limit.passed !== null && (
+            {!limit.outOfDate && (
               <div
                 aria-hidden
                 className="absolute top-1/2 h-2.5 w-0.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-foreground"

@@ -64,7 +64,7 @@ The terminal:
 - `terminalInput.ts`: input that doesn't come from the keyboard (the Extra keys, the one-shot Ctrl, Paste), sent the way typed keys are.
 - `wheelReports.ts`: the only web module that knows tmux scrolls one line per wheel report, the binding in `tmux.ts`.
 - `touchScroll.ts`: turns drags and flicks into whole-line scrolls, knowing nothing of xterm.js or tmux.
-- `usageLimits.ts`: the one place a Usage limits reading and the time become what the sidebar shows (Pace, how full it reads, Maxed, out of date), so every view of a limit agrees, and agrees with the owner's own status line. `useUsageLimitViews` keeps that current with the clock, waking at a limit's reset so it greys without a new snapshot.
+- `usageLimits.ts`: the one place a Usage limits reading and the time become what the sidebar shows (Pace, how full it reads, whether it is maxed or out of date), so every view of a limit agrees, and agrees with the owner's own status line. `useUsageLimitViews` keeps that current with the clock, waking at a limit's reset so it greys without a new snapshot.
 - `smartTyping.ts`: where Smart typing is offered, and each Session's choice on this Device. `mirroredField.ts` is its DOM and xterm.js side ([ADR 0006](../adr/0006-smart-typing-mirrors-the-typed-line.md)), `smartTypingEdit.ts` the pure comparison that turns a keyboard edit into Backspaces and text.
 
 ## `web/src/components/`

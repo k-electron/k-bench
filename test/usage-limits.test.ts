@@ -1,7 +1,9 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { usageReadingsDir } from "../src/server/usage-readings.ts";
 import type { UsageLimits } from "../src/shared/state-protocol.ts";
+import { usageLimitViews } from "../web/src/usageLimits.ts";
 import { fakeClaudeStatusLineSetting, runFakeStatusLine } from "./harness/fake-claude.ts";
 import { createTestInstance, type State, type TestServer } from "./harness/instance.ts";
 import { pollUntil } from "./harness/poll.ts";
@@ -168,6 +170,36 @@ describe("The Usage limits", () => {
     first.terminal.run("still here?");
     await first.terminal.waitForOutput("claude-stub heard: still here?");
   });
+
+  it("clear away a reading a stopped status line left half written, once it is stale", async () => {
+    const instance = createTestInstance();
+    const dir = usageReadingsDir(instance.config.dataDir);
+    mkdirSync(dir, { recursive: true });
+    const stale = join(dir, ".123.tmp");
+    const writing = join(dir, ".456.tmp");
+    writeFileSync(stale, "{");
+    const twoMinutesAgo = new Date(Date.now() - 120_000);
+    utimesSync(stale, twoMinutesAgo, twoMinutesAgo);
+    writeFileSync(writing, "{");
+
+    await instance.start(NO_POLL);
+
+    expect(existsSync(stale)).toBe(false);
+    expect(existsSync(writing)).toBe(true);
+  });
+
+  it("don't stop k-bench starting when their folder can't be read", async () => {
+    const instance = createTestInstance();
+    const dir = usageReadingsDir(instance.config.dataDir);
+    mkdirSync(dir, { recursive: true });
+    chmodSync(dir, 0o000);
+    try {
+      const server = await instance.start(NO_POLL);
+      expect(shown(await server.state())).toEqual({ fiveHour: null, weekly: null });
+    } finally {
+      chmodSync(dir, 0o755);
+    }
+  });
 });
 
 describe("A Claude Session's status line", () => {
@@ -229,5 +261,42 @@ describe("A Claude Session's status line", () => {
     const { terminal } = await claudeTerminal(server, workspace.id);
 
     expect(await fakeClaudeStatusLineSetting(terminal)).toBe("none");
+  });
+});
+
+describe("A Usage limit's Pace and share used", () => {
+  // The owner's status line takes the sign from the unrounded Pace and rounds the numbers as
+  // Python does, halves to even, so the sidebar must too or the two disagree by a point.
+  it("read as the owner's status line writes them", () => {
+    const now = 1_900_000_000_000;
+    // Each window is exactly half gone.
+    const halfGone = (used: number, windowMs: number) => ({
+      usedPercentage: used,
+      resetsAt: now + windowMs / 2,
+      receivedAt: now,
+    });
+    const shown = (fiveHour: number, weekly: number) =>
+      usageLimitViews(
+        {
+          fiveHour: halfGone(fiveHour, 5 * 3_600_000),
+          weekly: halfGone(weekly, 7 * 86_400_000),
+        },
+        now,
+      ).map((view) =>
+        view.outOfDate ? "out of date" : `${view.paceText} ${view.valueText}`,
+      );
+
+    expect(shown(52.5, 46.5)).toEqual([
+      "+2 52% used, 2 ahead of Pace, resets in 2h 30m",
+      "−4 46% used, 4 behind Pace, resets in 3d 12h",
+    ]);
+    expect(shown(50.4, 49.6)).toEqual([
+      "+0 50% used, 0 ahead of Pace, resets in 2h 30m",
+      "−0 50% used, 0 behind Pace, resets in 3d 12h",
+    ]);
+    expect(shown(50, 50)).toEqual([
+      "±0 50% used, on Pace, resets in 2h 30m",
+      "±0 50% used, on Pace, resets in 3d 12h",
+    ]);
   });
 });

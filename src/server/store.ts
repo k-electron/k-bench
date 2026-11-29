@@ -98,10 +98,10 @@ const MIGRATIONS: Array<string | ((db: DatabaseSync) => void)> = [
   `,
   // The Host's last reading of each of the owner's Usage limits: the share used, when its
   // window resets and when the reading came (both milliseconds). One row per limit, none
-  // until the first reading of it.
+  // until the first reading of it, named as the state protocol names it.
   `
   CREATE TABLE usage_limits (
-    name            TEXT PRIMARY KEY CHECK (name IN ('five_hour', 'weekly')),
+    name            TEXT PRIMARY KEY CHECK (name IN ('fiveHour', 'weekly')),
     used_percentage REAL NOT NULL,
     resets_at       INTEGER NOT NULL,
     received_at     INTEGER NOT NULL
@@ -389,8 +389,8 @@ export class Store {
                 received_at AS receivedAt
          FROM usage_limits`,
       )
-      .all() as unknown as Array<UsageLimit & { name: string }>;
-    const limit = (name: string): UsageLimit | null => {
+      .all() as unknown as Array<UsageLimit & { name: keyof UsageLimits }>;
+    const limit = (name: keyof UsageLimits): UsageLimit | null => {
       const row = rows.find((r) => r.name === name);
       return row
         ? {
@@ -400,7 +400,7 @@ export class Store {
           }
         : null;
     };
-    return { fiveHour: limit("five_hour"), weekly: limit("weekly") };
+    return { fiveHour: limit("fiveHour"), weekly: limit("weekly") };
   }
 
   /**
@@ -418,12 +418,7 @@ export class Store {
            received_at = excluded.received_at
          WHERE excluded.received_at >= usage_limits.received_at`,
       )
-      .run(
-        limit === "fiveHour" ? "five_hour" : "weekly",
-        reading.usedPercentage,
-        reading.resetsAt,
-        reading.receivedAt,
-      );
+      .run(limit, reading.usedPercentage, reading.resetsAt, reading.receivedAt);
   }
 
   /**

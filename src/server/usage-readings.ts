@@ -19,12 +19,19 @@ export function usageReadingsDir(dataDir: string): string {
 const CLAIMED = ".claimed-";
 
 /**
+ * How old a reading still being written must be before it counts as abandoned: the wrapper
+ * writes one in a moment, so one this old was left by a status line stopped before its `mv`.
+ */
+const ABANDONED_MS = 60_000;
+
+/**
  * Takes the Usage limits readings Claude Sessions' status lines leave in the readings folder
  * (see the wrapper in claude.ts) into the store. Each reading is a file holding a whole
  * status line input, named after its pane, so a pane's newer reading replaces one not taken
  * yet; its time is when it was written, so readings left while k-bench was down still count
  * from when Claude Code sent them. Files starting with "." other than claimed ones are still
- * being written, and are left alone.
+ * being written, and are left alone until they are a minute old, when they are removed as
+ * abandoned.
  */
 export class UsageReadings {
   private readonly dir: string;
@@ -46,6 +53,8 @@ export class UsageReadings {
       if (name.startsWith(CLAIMED)) {
         // Left by a k-bench that stopped while taking it.
         claimed.push(join(this.dir, name));
+      } else if (name.startsWith(".") && name.endsWith(".tmp")) {
+        removeIfAbandoned(join(this.dir, name));
       } else if (!name.startsWith(".") && name.endsWith(".json")) {
         const path = join(this.dir, `${CLAIMED}${name}`);
         try {
@@ -79,5 +88,14 @@ export class UsageReadings {
       }
     });
     return readings.length > 0;
+  }
+}
+
+/** Removes a reading still being written if it has been for too long to be still going. */
+function removeIfAbandoned(path: string): void {
+  try {
+    if (Date.now() - statSync(path).mtimeMs > ABANDONED_MS) unlinkSync(path);
+  } catch {
+    // Moved into place or removed meanwhile.
   }
 }

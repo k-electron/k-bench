@@ -27,7 +27,10 @@ export const USAGE_LEVEL_COLOURS: Record<
   },
 };
 
-/** The colour of Pace text: amber when ahead of Pace, so it draws the eye, and muted otherwise. */
+/**
+ * The colour of Pace text: amber when ahead of Pace by any amount, as its "+" sign says, so it
+ * draws the eye, and muted otherwise.
+ */
 export function paceColour(pace: number): string {
-  return Math.round(pace) > 0 ? "text-status-waiting" : "text-muted-foreground";
+  return pace > 0 ? "text-status-waiting" : "text-muted-foreground";
 }

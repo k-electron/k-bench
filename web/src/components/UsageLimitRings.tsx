@@ -81,7 +81,7 @@ function Ring({ limit }: { limit: UsageLimitView }) {
         transform={`rotate(-90 ${centre} ${centre})`}
         className={colours.ring}
       />
-      {limit.passed !== null && <Notch passed={limit.passed} />}
+      {!limit.outOfDate && <Notch passed={limit.passed} />}
       <text
         x={centre}
         y={centre}
@@ -119,7 +119,7 @@ function Notch({ passed }: { passed: number }) {
   );
 }
 
-/** The tooltip's detail: name, share used, Pace (or Maxed), time to reset and the reading's age. */
+/** The tooltip's detail: name, share used, Pace (or maxed), time to reset and the reading's age. */
 function UsageLimitDetail({ limit }: { limit: UsageLimitView }) {
   return (
     <div className="flex flex-col">
