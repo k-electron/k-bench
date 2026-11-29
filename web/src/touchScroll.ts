@@ -51,7 +51,10 @@ export function touchScrolls(
   target: ScrollTarget,
   tap: (point: { clientX: number; clientY: number }) => boolean,
 ): () => void {
-  /** Pixels scrolled but not yet a whole line, carried from drag into glide. */
+  /**
+   * Pixels scrolled but not yet a whole line, carried from drag into glide. Each touch
+   * starts from none, so a tap's slight drift can't add up with an earlier drag to a line.
+   */
   let carry = 0;
   let samples: Sample[] = [];
   let lastY: number | undefined;
@@ -121,6 +124,7 @@ export function touchScrolls(
   };
 
   const onStart = (event: TouchEvent) => {
+    carry = 0;
     stoppedSpeed = 0;
     if (glideFrame !== undefined) {
       stoppedSpeed = glideSpeed;

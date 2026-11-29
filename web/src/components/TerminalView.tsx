@@ -237,8 +237,8 @@ export function TerminalView({
         return true;
       });
       const stopShiftDrag = shiftDragSelects(element);
-      const linkClicks = clicksOpenLinks(terminal, element);
-      const stopPlainTextLinks = plainTextLinks(terminal, linkClicks);
+      const linkHover = clicksOpenLinks(terminal, element);
+      const stopPlainTextLinks = plainTextLinks(terminal, linkHover);
       // Sent as typed, so an armed Ctrl applies; like any key that isn't text, it ends the
       // line Smart typing mirrors.
       const stopShiftEnter = shiftEnterStartsNewLine(element, () => {
@@ -289,7 +289,7 @@ export function TerminalView({
         clipboard.dispose();
         stopShiftDrag();
         stopPlainTextLinks();
-        linkClicks.dispose();
+        linkHover.dispose();
         stopShiftEnter();
         stopTouchScroll();
         reports.dispose();

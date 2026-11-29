@@ -41,7 +41,7 @@ test("tapping a Link, marked or in plain text, opens its address in a new browse
   ).toBe(false);
 });
 
-test("a touch on a Link that scrolls a line opens nothing, even though it lifts close to where it landed", async ({
+test("a tap that drifts a little opens the Link it landed on, even just after a drag", async ({
   app,
   kbench,
   page,
@@ -52,8 +52,7 @@ test("a touch on a Link that scrolls a line opens nothing, even though it lifts 
   await app.createWorkspace(kbench.instance.makeFolder("project"));
   await app.createSession("project");
   const terminal = app.terminal("session 1");
-  // A Link on every row around the touch, so wherever History stands as the finger lifts,
-  // it lifts over a Link.
+  // A Link on every row, so a tap that drifts onto the next row lifts over another Link.
   await app.runCommand(
     terminal,
     `for i in 1 2 3 4 5 6; do echo ${SITE}/drifted''-link-$i; done`,
@@ -81,27 +80,27 @@ test("a touch on a Link that scrolls a line opens nothing, even though it lifts 
       },
       { type, x, y },
     );
-  /** Lands on `text`, drags `drift` pixels down, then lifts, resting first if `rest`. */
-  const drag = async (text: string, drift: number, rest: boolean) => {
-    const { x, y } = await drawnAt(terminal, text);
-    await touch("touchstart", x, y);
-    await touch("touchmove", x, y + drift / 2);
-    await touch("touchmove", x, y + drift);
+  /** Lands at `from`, drags `drift` pixels down, then lifts, resting first if `rest`. */
+  const drag = async (from: { x: number; y: number }, drift: number, rest: boolean) => {
+    await touch("touchstart", from.x, from.y);
+    await touch("touchmove", from.x, from.y + drift / 2);
+    await touch("touchmove", from.x, from.y + drift);
     // biome-ignore lint/plugin: a finger that rests before lifting starts no glide, which only time shows.
     if (rest) await page.waitForTimeout(150);
-    await touch("touchend", x, y + drift);
+    await touch("touchend", from.x, from.y + drift);
   };
   const lineHeight = await terminal.evaluate((root) => {
     const rows = root.querySelectorAll(".xterm-rows > div");
     return (root.querySelector(".xterm-screen")?.clientHeight ?? 0) / rows.length;
   });
+  const link = await drawnAt(terminal, "drifted-link-3");
+  const box = await terminal.boundingBox();
+  if (!box) throw new Error("the terminal is not visible");
 
-  // A drag 5px short of two lines, which the next touch carries on from.
-  await drag("drifted-link-3", 2 * lineHeight - 5, true);
-  // Then a touch that stays within a tap's reach of where it landed, but scrolls a line.
-  await drag("drifted-link-3", 9, false);
-
-  // biome-ignore lint/plugin: proving no browser tab opens needs a wait; nothing else would signal it.
-  await page.waitForTimeout(1_000);
-  expect(context.pages()).toHaveLength(1);
+  // A drag beside the Links, a pixel short of a line, so it scrolls nothing.
+  await drag({ x: box.x + box.width - 16, y: link.y }, lineHeight - 1, true);
+  // Then a tap low on the Link that drifts onto the next row before it lifts.
+  const opened = context.waitForEvent("page");
+  await drag({ x: link.x, y: link.y + lineHeight / 2 - 2 }, 9, false);
+  await expect(await opened).toHaveURL(`${SITE}/drifted-link-3`);
 });
