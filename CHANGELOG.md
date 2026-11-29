@@ -6,6 +6,8 @@ Add notes under Unreleased as you change things. `pnpm release <version>` moves 
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-11-28
+
 ### Added
 
 - The bottom of the sidebar shows your Usage limits, the 5-hour limit and the Weekly limit, on every Device: rows when expanded and in the Phone layout's drawer, rings when collapsed, each with its share used, its Pace and the time to its reset. The readings come from k-bench's Claude Sessions, so use elsewhere shows after the next reply in one, and a limit whose reset time has passed is greyed until then.
@@ -176,7 +178,8 @@ First public release. k-bench is a web app, reachable only on the owner's tailne
 - A README and a [user guide](https://github.com/k-electron/k-bench/blob/main/docs/guide/README.md): setup (Tailscale and its HTTPS certificates, installing, updating, uninstalling), daily use, using k-bench with Claude Code, and troubleshooting.
 - Requirements: macOS, Node 26 or later, tmux and Tailscale with HTTPS certificates enabled.
 
-[Unreleased]: https://github.com/k-electron/k-bench/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/k-electron/k-bench/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/k-electron/k-bench/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/k-electron/k-bench/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/k-electron/k-bench/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/k-electron/k-bench/compare/v0.4.1...v0.5.0
