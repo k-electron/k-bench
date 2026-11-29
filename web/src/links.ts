@@ -132,3 +132,86 @@ export function clicksOpenLinks(
     },
   };
 }
+
+/*
+ * Plain-text Links: web addresses a program prints without marking them as hyperlinks.
+ */
+
+/**
+ * An http or https address in plain text, up to the first space or quote. It may not end in
+ * punctuation that usually closes a sentence or brackets an address. (After the pattern in
+ * `@xterm/addon-web-links`.)
+ */
+const PLAIN_TEXT_ADDRESS = /https?:\/\/[^\s"'!*(){}|\\^<>`]*[^\s"':,.!?{}|\\^~[\]`()<>]/g;
+
+/** A Link found in the terminal, with where it is drawn (1-based cells, end inclusive). */
+export interface FoundLink {
+  address: string;
+  range: IBufferRange;
+}
+
+/**
+ * The plain-text Links on row `y` (1-based, in buffer lines) of `terminal`. An address whose
+ * run of text reaches the last column is left out: it has probably wrapped, and since tmux
+ * redraws the screen itself, xterm.js can't rejoin the rows, so it would open cut off.
+ */
+export function plainTextLinksOn(terminal: Terminal, y: number): FoundLink[] {
+  const line = terminal.buffer.active.getLine(y - 1);
+  if (!line) return [];
+
+  // The row's text, with the cells each code unit is drawn in (1-based, as a link's range
+  // is): a wide character takes two cells and an emoji more than one code unit, so a string
+  // index is not a column.
+  let text = "";
+  const cellsOf: { first: number; last: number }[] = [];
+  for (let x = 0; x < terminal.cols; x++) {
+    const cell = line.getCell(x);
+    const width = cell?.getWidth() ?? 1;
+    if (width === 0) continue; // the second half of a wide character
+    const chars = cell?.getChars() || " ";
+    text += chars;
+    for (let i = 0; i < chars.length; i++)
+      cellsOf.push({ first: x + 1, last: x + width });
+  }
+
+  const links: FoundLink[] = [];
+  for (const match of text.matchAll(PLAIN_TEXT_ADDRESS)) {
+    const address = match[0];
+    const start = cellsOf[match.index];
+    const end = cellsOf[match.index + address.length - 1];
+    // Judged on the whole run of text the address is in, so one cut off just after a `.`,
+    // which the pattern leaves out, still counts as reaching the edge.
+    const reachesEdge = !/\s/.test(text.slice(match.index + address.length));
+    if (!start || !end || reachesEdge || !isLinkAddress(address)) continue;
+    links.push({
+      address,
+      range: { start: { x: start.first, y }, end: { x: end.last, y } },
+    });
+  }
+  return links;
+}
+
+/**
+ * Makes plain-text web addresses in `terminal` Links too, reporting the pointer over them to
+ * `links`, the `LinkHover` from `clicksOpenLinks`, which opens them. The terminal's own
+ * hyperlinks win wherever both find a Link. Returns a function that stops it.
+ */
+export function plainTextLinks(terminal: Terminal, links: LinkHover): () => void {
+  const provider = terminal.registerLinkProvider({
+    provideLinks: (y, callback) => {
+      const found = plainTextLinksOn(terminal, y);
+      callback(
+        found.length === 0
+          ? undefined
+          : found.map(({ address, range }) => ({
+              text: address,
+              range,
+              activate: () => {},
+              hover: () => links.hover(address, range),
+              leave: () => links.leave(address, range),
+            })),
+      );
+    },
+  });
+  return () => provider.dispose();
+}

@@ -69,7 +69,7 @@ async function clickAt(
   if (modifier) await page.keyboard.up(modifier);
 }
 
-test("Cmd-clicking a hyperlink that wraps opens its whole address in a new browser tab; a plain click opens nothing", async ({
+test("Cmd-clicking a hyperlink that wraps, or a plain-text address, opens its whole address in a new browser tab; a plain click opens nothing", async ({
   app,
   kbench,
   page,
@@ -99,19 +99,34 @@ test("Cmd-clicking a hyperlink that wraps opens its whole address in a new brows
   );
   const tail = await drawnAt(terminal, "wrapped-end");
 
-  // A plain click first: had it opened a browser tab, that tab would come before the one the
-  // Cmd-click opens, so seeing exactly one new tab shows the plain click opened nothing.
-  await clickAt(page, tail);
-  const opened = context.waitForEvent("page");
-  await clickAt(page, tail, modifier);
-  const tab = await opened;
+  // A program that doesn't mark its links prints a plain-text address, ending a sentence.
+  await app.runCommand(
+    terminal,
+    `echo see ${SITE}/plain''-text-address.`,
+    "plain-text-address.",
+  );
+  const plainText = await drawnAt(terminal, "plain-text-address");
 
-  await expect(tab).toHaveURL(address);
-  expect(await tab.evaluate("window.opener")).toBeNull();
-  expect(context.pages()).toHaveLength(2);
+  // Plain clicks first: had one opened a browser tab, that tab would come before the ones the
+  // Cmd-clicks open, so seeing exactly two new tabs shows the plain clicks opened nothing.
+  await clickAt(page, tail);
+  await clickAt(page, plainText);
+  let opened = context.waitForEvent("page");
+  await clickAt(page, tail, modifier);
+  const hyperlinkTab = await opened;
+  await expect(hyperlinkTab).toHaveURL(address);
+  expect(await hyperlinkTab.evaluate("window.opener")).toBeNull();
+
+  opened = context.waitForEvent("page");
+  await clickAt(page, plainText, modifier);
+  const plainTextTab = await opened;
+  await expect(plainTextTab).toHaveURL(`${SITE}/plain-text-address`);
+  expect(await plainTextTab.evaluate("window.opener")).toBeNull();
+
+  expect(context.pages()).toHaveLength(3);
 });
 
-test("Cmd-clicking a file:// hyperlink opens nothing", async ({
+test("Cmd-clicking a file:// hyperlink, or a plain-text address that runs to the right edge, opens nothing", async ({
   app,
   kbench,
   page,
@@ -127,8 +142,12 @@ test("Cmd-clicking a file:// hyperlink opens nothing", async ({
     printHyperlink("file:///etc/hosts", "local-file''-link"),
     "local-file-link",
   );
+  // Far wider than the terminal, so it wraps and would open cut off.
+  const path = Array.from({ length: 40 }, (_, i) => `part${i}`).join("-");
+  await app.runCommand(terminal, `echo ${SITE}/edge''-start-${path}`, "part39");
 
   await clickAt(page, await drawnAt(terminal, "local-file-link"), modifier);
+  await clickAt(page, await drawnAt(terminal, "edge-start"), modifier);
 
   // biome-ignore lint/plugin: proving no browser tab opens needs a wait; nothing else would signal it.
   await page.waitForTimeout(1_000);
