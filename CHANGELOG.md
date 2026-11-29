@@ -8,7 +8,7 @@ Add notes under Unreleased as you change things. `pnpm release <version>` moves 
 
 ### Added
 
-- Links: `⌘`-click (Ctrl-click off a Mac) a Link in a Session's output, or tap it in the Phone layout, to open it in a new browser tab without the Session seeing the click or tap; a Link the program marks opens whole even when it wraps, and a plain-text address that runs to the right edge stays plain text. Every Session now starts with `FORCE_HYPERLINK=1`, so Claude Code marks its Links once a Claude Session is restarted.
+- `⌘`-click a Link in a Session's output, or tap it in the Phone layout, to open it in a new browser tab. Restart a Claude Session started before this release for Claude Code to mark its Links.
 
 ## [0.8.0] - 2026-11-28
 

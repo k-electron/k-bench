@@ -276,8 +276,7 @@ export class TmuxDriver {
       PREFIX + id,
       "-c",
       folder,
-      // Claude Code sees it runs in tmux and sends no hyperlinks unless told to; other tools
-      // read it too. Set per Session, since a running tmux server keeps its old environment.
+      // Why, and why per Session: `tmux.ts` in `docs/internals/layout.md`.
       "-e",
       "FORCE_HYPERLINK=1",
       "--",
