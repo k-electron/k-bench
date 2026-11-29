@@ -1,3 +1,4 @@
+import { contextUsedView } from "@/contextUsed";
 import { cn } from "@/lib/utils";
 import type { SessionState, WorkspaceState } from "../../../src/shared/state-protocol.ts";
 import { SessionIcon } from "./SessionIcon";
@@ -26,6 +27,16 @@ export function DesktopTitle({
   /** The Session in the Pane that has the keyboard, if that Pane shows one. */
   session: SessionState | undefined;
 }) {
+  // With a ring after it, the Session's name is cut rather than push the ring out of sight,
+  // if it alone overfills the top bar: it leaves the room of its icon (14px), the ring (28px)
+  // and the 6px gaps between them, plus, with a Model, that Model's gap and 4px margin. (The
+  // cap is the Session's item's width less that room, so it never cuts a name that fits.)
+  const nameCap =
+    session && contextUsedView(session)
+      ? session.report?.model
+        ? "max-w-[calc(100%-4rem)]"
+        : "max-w-[calc(100%-3.375rem)]"
+      : undefined;
   return (
     <Breadcrumb className="min-w-0 px-1">
       <BreadcrumbList className="flex-nowrap gap-1.5 sm:gap-2">
@@ -45,9 +56,9 @@ export function DesktopTitle({
             <BreadcrumbSeparator />
             <BreadcrumbItem className="min-w-0">
               <SessionIcon session={session} className="size-3.5 shrink-0" />
-              {/* Whole, unless it alone is too long for the top bar: then cut, short of the
-                  room its icon and ring need, so the ring stays in sight. */}
-              <BreadcrumbPage className="max-w-[calc(100%-4rem)] shrink-0 truncate text-sm text-muted-foreground">
+              <BreadcrumbPage
+                className={cn("shrink-0 truncate text-sm text-muted-foreground", nameCap)}
+              >
                 {session.name}
               </BreadcrumbPage>
               <TopBarContextUsed session={session} tooltip />

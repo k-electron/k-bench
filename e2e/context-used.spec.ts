@@ -11,6 +11,8 @@ test("the top bar shows the Session's Model and Context used once it reports, on
   await app.workspace("project").getByRole("button", { name: "project" }).click();
   await expect(app.marker("sidebar", "Prime", "idle")).toBeVisible();
   await expect(app.headerSession).toHaveText("Prime");
+  // Its name shows, with nothing reported yet beside it.
+  await expect(app.headerSession).toBeVisible();
   await expect(app.contextUsed("top bar")).toHaveCount(0);
 
   kbench.tellClaude(
