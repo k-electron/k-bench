@@ -2,6 +2,7 @@ import { DesktopTitle } from "@/components/DesktopTitle";
 import { ExtraKeys } from "@/components/ExtraKeys";
 import { PhoneMenuButton, PhoneTitle, PhoneView } from "@/components/PhoneView";
 import { Sidebar } from "@/components/Sidebar";
+import { TOP_BAR_CONTAINER } from "@/components/TopBarContextUsed";
 import { TypingKeys } from "@/components/TypingKeys";
 import { SidebarInset, SidebarProvider, useSidebar } from "@/components/ui/sidebar";
 import { WorkspaceView } from "@/components/WorkspaceView";
@@ -88,7 +89,12 @@ function Shell() {
         )}
       >
         {!keyboardUp && (
-          <header className="flex h-11 shrink-0 items-center gap-1 border-b px-2">
+          <header
+            className={cn(
+              "flex h-11 shrink-0 items-center gap-1 border-b px-2",
+              TOP_BAR_CONTAINER,
+            )}
+          >
             {phone ? (
               <>
                 <PhoneMenuButton view={phoneView} onOpen={() => setOpenMobile(true)} />

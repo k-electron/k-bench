@@ -92,11 +92,19 @@ k-bench learns the state from hooks it adds to each Claude Code it launches, alo
 
 The bottom of the sidebar shows your two Usage limits, the 5-hour limit and the Weekly limit, the same on every Device. They show once k-bench has had a reading. Claude Code reports them only on plans that have them, and only after its first reply.
 
-k-bench reads them from the status line of the Claude Code it launches. It sets a status line for each launch that records the Usage limits and then runs your own status line, the one Claude Code would have used (your local, project or user settings, in that order), on the same input. The terminal looks just as it does without k-bench, and with no status line of your own it shows none. If k-bench can't read your Claude Code settings, it leaves your status line alone, and the Usage limits stop updating.
+k-bench reads them from the status line of the Claude Code it launches. It sets a status line for each launch that records the Usage limits, and each Session's [Model and Context used](#see-each-sessions-model-and-context-used), and then runs your own status line, the one Claude Code would have used (your local, project or user settings, in that order), on the same input. The terminal looks just as it does without k-bench, and with no status line of your own it shows none. If k-bench can't read your Claude Code settings, it leaves your status line alone, and the Usage limits, Model and Context used stop updating.
 
 The last reading of each limit is [kept on your Mac](using-k-bench.md#what-is-kept-where). A new reading comes only from a Claude Session k-bench launched, after each reply. Use of Claude elsewhere, on claude.ai, in another terminal or on another machine, shows at the next reply in a Claude Session here. Like the hooks, the status line doesn't run in a folder you haven't trusted.
 
 Claude Code sends no new reading of a limit once its window resets, so when a limit's reset time passes, the sidebar greys it, keeping its last numbers, until the next reply brings a new one. Each limit greys on its own, and only then: a reading from an hour ago that is still inside its window stays in colour, because an old reading only means there has been no reply here since.
+
+## See each Session's Model and Context used
+
+The top bar shows the Model of the Claude Session it names, the one Claude Code is using now, so a `/model` switch shows up, and its Context used: how full its Claude conversation's context window is, the same share `/context` gives. They come from the same status line as the Usage limits, so they cost no extra turn or tokens, and show once Claude Code has first redrawn it. A shell never shows them.
+
+Context used follows the Claude conversation, not the Session. When you start a new conversation in the Session, with `/clear` for example, it empties until Claude Code reports the new conversation's share. A Stopped Claude Session keeps its last figures, greyed: restarting it resumes the same conversation, so they still hold. The last figures are [kept on your Mac](using-k-bench.md#what-is-kept-where), so a reload, another Device or a restart of k-bench shows them at once, even for a Session that stopped while k-bench was down, and they go when you delete the Session.
+
+Each Claude Session's row in the expanded sidebar, and in the Phone layout's drawer, shows its Context used as a ring too. In the sidebar the ring is too small for a number, so hover or focus it for the share, Model and tokens.
 
 ## Typing `claude` in an ordinary Session
 

@@ -69,6 +69,7 @@ Most of what you choose is kept on your Mac, the Host, and every Device shows it
 | Each Workspace's right Pane: its Tabs and which one shows | Smart typing, on or off for each Session                                     |
 | The Launch options last used in the New Claude dialog     |                                                                              |
 | The last reading of each of your Usage limits             |                                                                              |
+| Each Claude Session's last Model and Context used         |                                                                              |
 
 Anything kept on the Host survives a restart of k-bench, a logout and a restart of the Mac. Anything kept on a Device lives in that browser's storage, and survives a reload.
 

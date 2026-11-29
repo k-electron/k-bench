@@ -11,8 +11,8 @@ import {
   CONVERSATION_CHANNEL,
   CONVERSATION_OPTION,
   claudeCommand,
+  READINGS_CHANNEL,
   type StatusLineSetup,
-  USAGE_CHANNEL,
 } from "./claude.ts";
 
 /** How Claude Code is launched on this Host: its program, and its status line's folders. */
@@ -36,6 +36,11 @@ const WATCH_RETRY_MS = 1_000;
 /** A Session whose shell is alive, with what tmux holds about it. */
 export interface LiveSession {
   id: string;
+  /**
+   * The tmux id of the Session's one pane, such as `%3`, which an earlier k-bench's status
+   * line wrapper named its readings after.
+   */
+  pane: string;
   bell: boolean;
   /**
    * For a Claude Session, the state Claude Code last reported, as the activity hooks wrote it
@@ -255,6 +260,7 @@ export class TmuxDriver {
         folder,
         shell: ownerShell(),
         program,
+        sessionId: id,
         statusLine,
         launch: claude,
       });
@@ -315,13 +321,13 @@ export class TmuxDriver {
   }
 
   /**
-   * Calls `onChange` soon after Claude Code in any Claude Session leaves a Usage limits
-   * reading (and now and then when none did), until stopped; `UsageReadings` then has it.
+   * Calls `onChange` soon after Claude Code in any Claude Session leaves a status line
+   * reading (and now and then when none did), until stopped; `StatusLineReadings` then has it.
    * Like the Bells, signals are missed only while no tmux server runs; the reading itself
    * waits in its folder.
    */
-  watchUsageLimits(onChange: () => void): ChannelWatch {
-    return this.watchChannel(USAGE_CHANNEL, onChange);
+  watchReadings(onChange: () => void): ChannelWatch {
+    return this.watchChannel(READINGS_CHANNEL, onChange);
   }
 
   private watchChannel(channel: string, onChange: () => void): ChannelWatch {
@@ -358,7 +364,7 @@ export class TmuxDriver {
         "list-sessions",
         "-F",
         // The conversation goes last: it is read as the rest of the line.
-        `#{session_name}\t#{${BELL_OPTION}}\t#{${ACTIVITY_OPTION}}\t#{${ACTIVITY_AT_OPTION}}\t#{window_activity}\t#{${CONVERSATION_OPTION}}`,
+        `#{session_name}\t#{pane_id}\t#{${BELL_OPTION}}\t#{${ACTIVITY_OPTION}}\t#{${ACTIVITY_AT_OPTION}}\t#{window_activity}\t#{${CONVERSATION_OPTION}}`,
       ]);
     } catch (error) {
       if (isNoServer(error)) return [];
@@ -370,6 +376,7 @@ export class TmuxDriver {
       .map((line) => {
         const [
           name = "",
+          pane = "",
           bell = "",
           activity = "",
           at = "",
@@ -378,6 +385,7 @@ export class TmuxDriver {
         ] = line.split("\t");
         return {
           id: name.slice(PREFIX.length),
+          pane,
           bell: bell !== "",
           activity: activityOf(activity),
           lastChange: Math.max(Number(at) || 0, Number(output) || 0),

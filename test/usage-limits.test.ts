@@ -1,7 +1,7 @@
 import { chmodSync, existsSync, mkdirSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { usageReadingsDir } from "../src/server/usage-readings.ts";
+import { statusLineReadingsDir } from "../src/server/status-line-readings.ts";
 import type { UsageLimits } from "../src/shared/state-protocol.ts";
 import { usageLimitViews } from "../web/src/usageLimits.ts";
 import { fakeClaudeStatusLineSetting, runFakeStatusLine } from "./harness/fake-claude.ts";
@@ -173,7 +173,7 @@ describe("The Usage limits", () => {
 
   it("clear away a reading a stopped status line left half written, once it is stale", async () => {
     const instance = createTestInstance();
-    const dir = usageReadingsDir(instance.config.dataDir);
+    const dir = statusLineReadingsDir(instance.config.dataDir);
     mkdirSync(dir, { recursive: true });
     const stale = join(dir, ".123.tmp");
     const writing = join(dir, ".456.tmp");
@@ -190,7 +190,7 @@ describe("The Usage limits", () => {
 
   it("don't stop k-bench starting when their folder can't be read", async () => {
     const instance = createTestInstance();
-    const dir = usageReadingsDir(instance.config.dataDir);
+    const dir = statusLineReadingsDir(instance.config.dataDir);
     mkdirSync(dir, { recursive: true });
     chmodSync(dir, 0o000);
     try {

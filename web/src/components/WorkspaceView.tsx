@@ -1,6 +1,7 @@
 import { type ReactNode, useRef, useState } from "react";
 import type { SessionState, WorkspaceState } from "../../../src/shared/state-protocol.ts";
 import type { PaneContent, Side, WorkspaceView as View } from "../workspaceView";
+import { ContextUsedMeter } from "./ContextUsedMeter";
 import { MissingPane } from "./MissingPane";
 import { Pane } from "./Pane";
 import { RightPaneTabs } from "./RightPaneTabs";
@@ -101,7 +102,7 @@ export function SessionBody({
   );
 }
 
-/** The bar naming what a Pane shows. */
+/** The bar naming what a Pane shows, with its Session's Context used ring at the right end. */
 function LabelBar({ children }: { children: ReactNode }) {
   return (
     <div className="flex h-9 shrink-0 items-center gap-2 border-b px-2 text-xs">
@@ -151,15 +152,31 @@ export function WorkspaceView({
     <div
       role="group"
       aria-label={side === "left" ? "Left Pane" : "Right Pane"}
-      // Capture, so clicking into the terminal counts.
-      onFocusCapture={() => view.focusTerminal(side)}
+      // Capture, so clicking into the terminal counts. Focus on the label bar's Context used
+      // ring is only there to open its tooltip, so it leaves the keyboard where it is rather
+      // than handing it to this Pane's terminal.
+      onFocusCapture={(event) => {
+        if (!(event.target as Element).closest('[role="meter"]'))
+          view.focusTerminal(side);
+      }}
       className="flex min-h-0 min-w-0 flex-col"
     >
       {view.shut === side && content.kind === "session" ? (
         <Rail side={side} session={content.session} onOpen={() => view.reopen(side)} />
       ) : (
         <>
-          <LabelBar>{label}</LabelBar>
+          <LabelBar>
+            {label}
+            {content.kind === "session" && (
+              <ContextUsedMeter
+                session={content.session}
+                variant="ring"
+                tooltip
+                ringSize={28}
+                className="ml-auto"
+              />
+            )}
+          </LabelBar>
           <div className="min-h-0 flex-1">
             {content.kind === "session" && body(side, content.session)}
           </div>

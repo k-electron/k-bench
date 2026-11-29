@@ -1,21 +1,16 @@
-import { cn } from "@/lib/utils";
 import type { UsageLimitView } from "@/usageLimits";
 import { useUsageLimitViews } from "@/useUsageLimitViews";
 import type { UsageLimits } from "../../../src/shared/state-protocol.ts";
+import { MeterRing, RING_RADIUS, RING_SIZE, RING_STROKE } from "./MeterRing";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
 import { USAGE_LEVEL_COLOURS } from "./usageLimitColours";
-
-/** The ring's size, its radius to the middle of its stroke, and the stroke's width. */
-const SIZE = 32;
-const RADIUS = 13;
-const STROKE = 3;
 
 /**
  * The owner's Usage limits as the collapsed sidebar shows them: a ring each, the 5-hour limit
  * above the Weekly limit, filled to the share used with the rounded share in its centre and
  * a notch across the stroke at Pace, coloured as the expanded rows are and greyed with no
  * notch once out of date. Nothing before any reading. shadcn/ui has no ring, so each is a
- * small SVG on the sidebar's tokens. Each is a meter, named and valued as its row is, and a
+ * small `MeterRing` on the sidebar's tokens. Each is a meter, named and valued as its row is, and a
  * tooltip on the right gives the detail. The rings aren't clickable, but each takes focus,
  * so the tooltip, the only place the reading's age shows, opens from the keyboard too.
  */
@@ -52,60 +47,29 @@ export function UsageLimitRings({ limits }: { limits: UsageLimits | undefined })
 }
 
 function Ring({ limit }: { limit: UsageLimitView }) {
-  const centre = SIZE / 2;
   const colours = USAGE_LEVEL_COLOURS[limit.level];
   return (
-    <svg
-      aria-hidden
-      width={SIZE}
-      height={SIZE}
-      viewBox={`0 0 ${SIZE} ${SIZE}`}
-      className={cn("block", colours.text)}
+    <MeterRing
+      used={limit.used}
+      arc={colours.ring}
+      number={limit.used}
+      className={colours.text}
     >
-      <circle
-        cx={centre}
-        cy={centre}
-        r={RADIUS}
-        fill="none"
-        strokeWidth={STROKE}
-        className="stroke-foreground/10"
-      />
-      <circle
-        cx={centre}
-        cy={centre}
-        r={RADIUS}
-        fill="none"
-        strokeWidth={STROKE}
-        pathLength={100}
-        strokeDasharray={`${limit.used} 100`}
-        transform={`rotate(-90 ${centre} ${centre})`}
-        className={colours.ring}
-      />
       {!limit.outOfDate && <Notch passed={limit.passed} />}
-      <text
-        x={centre}
-        y={centre}
-        textAnchor="middle"
-        dominantBaseline="central"
-        fill="currentColor"
-        className="font-medium text-[10px] tabular-nums"
-      >
-        {limit.used}
-      </text>
-    </svg>
+    </MeterRing>
   );
 }
 
 /** A short line across the ring's stroke where an even Pace would be, clockwise from the top. */
 function Notch({ passed }: { passed: number }) {
-  const centre = SIZE / 2;
+  const centre = RING_SIZE / 2;
   const angle = (passed / 100) * 2 * Math.PI;
   const at = (radius: number) => ({
     x: centre + radius * Math.sin(angle),
     y: centre - radius * Math.cos(angle),
   });
-  const inner = at(RADIUS - STROKE);
-  const outer = at(RADIUS + STROKE);
+  const inner = at(RING_RADIUS - RING_STROKE);
+  const outer = at(RING_RADIUS + RING_STROKE);
   return (
     <line
       x1={inner.x}

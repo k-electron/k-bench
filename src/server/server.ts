@@ -8,10 +8,10 @@ import type { InstanceConfig } from "./config.ts";
 import { EventSockets } from "./events.ts";
 import { Service } from "./service.ts";
 import { StateFeed } from "./state-feed.ts";
+import { StatusLineReadings, statusLineReadingsDir } from "./status-line-readings.ts";
 import { Store } from "./store.ts";
 import { TerminalSockets } from "./terminal.ts";
 import { TmuxDriver } from "./tmux.ts";
-import { UsageReadings, usageReadingsDir } from "./usage-readings.ts";
 
 export interface ServerOptions {
   /** Folder holding the built front end to serve. Omit to serve the API only. */
@@ -35,7 +35,7 @@ export async function startServer(
   options: ServerOptions = {},
 ): Promise<RunningServer> {
   const store = new Store(config.dataDir);
-  const readingsDir = usageReadingsDir(config.dataDir);
+  const readingsDir = statusLineReadingsDir(config.dataDir);
   const tmux = new TmuxDriver(config.tmuxSocket, {
     program: config.claudeProgram,
     userSettingsDir: config.claudeUserSettingsDir,
@@ -44,12 +44,17 @@ export async function startServer(
   const service = new Service(store, tmux, { workingQuietMs: config.workingQuietMs });
   // Anything on the socket that the store does not know is left over: clean it up first.
   await service.reconcile();
-  // Readings Claude Sessions left while k-bench was down.
-  const readings = new UsageReadings(readingsDir, store);
+  // Readings Claude Sessions left while k-bench was down. Each is named after its Session,
+  // except an earlier k-bench's, named after its pane: the live Sessions' panes say whose.
+  const readings = new StatusLineReadings(readingsDir, store);
+  const takeReadings = async () => {
+    const live = await tmux.listSessions();
+    return readings.take(new Map(live.map((session) => [session.pane, session.id])));
+  };
   try {
-    readings.take();
+    await takeReadings();
   } catch (error) {
-    console.error("could not take a Usage limits reading", error);
+    console.error("could not take a status line reading", error);
   }
   // A tmux server that outlived the previous k-bench gets this version's hooks.
   await tmux.configure();
@@ -69,13 +74,13 @@ export async function startServer(
       .then(() => service.reconcile())
       .catch((error) => console.error("could not follow a Claude conversation", error));
   });
-  // Likewise a Usage limits reading, on the same chain.
-  const usageLimits = tmux.watchUsageLimits(() => {
+  // Likewise a status line reading, on the same chain.
+  const statusLines = tmux.watchReadings(() => {
     following = following
-      .then(() => {
-        if (readings.take()) feed.notify();
+      .then(async () => {
+        if (await takeReadings()) feed.notify();
       })
-      .catch((error) => console.error("could not take a Usage limits reading", error));
+      .catch((error) => console.error("could not take a status line reading", error));
   });
 
   // The guard sits in front of everything the server answers, so no route or static file
@@ -127,7 +132,7 @@ export async function startServer(
       await bells.stop();
       await activity.stop();
       await conversations.stop();
-      await usageLimits.stop();
+      await statusLines.stop();
       await following;
       events.closeAll();
       // From here on no tmux client this server started is running or starting.

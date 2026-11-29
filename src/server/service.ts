@@ -483,6 +483,7 @@ export class Service {
   async getState(): Promise<State> {
     const live = await this.reconciler.reconcile();
     await this.decayQuietWork(live);
+    const reports = this.store.getClaudeReports();
     return {
       openWorkspaceId: this.openWorkspaceId(),
       workspaces: this.store.listWorkspaces().map((workspace) => ({
@@ -496,6 +497,7 @@ export class Service {
           status: live.has(session.id) ? "running" : "stopped",
           bell: live.get(session.id)?.bell ?? false,
           activity: activityOf(session, live.get(session.id)),
+          report: reports.get(session.id) ?? null,
         })),
         rightPane: this.rightPane(workspace.id),
       })),

@@ -76,6 +76,14 @@ export class AppPage {
       .filter({ hasNot: this.page.getByRole("list") });
   }
 
+  /** The Context used ring on a Session's sidebar or drawer row, kept apart from the top bar's. */
+  sessionContextUsed(name: string): Locator {
+    return this.sessionRow(name).getByRole("meter", {
+      name: "Context used",
+      exact: true,
+    });
+  }
+
   /** Opens a Session row's menu and picks `item` (for example "Rename" or "Delete"). */
   async sessionMenu(sessionName: string, item: string): Promise<void> {
     await this.sidebar
@@ -198,6 +206,29 @@ export class AppPage {
       .getByRole("main")
       .getByRole("navigation", { name: "breadcrumb", exact: true })
       .getByRole("link");
+  }
+
+  /**
+   * A Session's Context used meter in the top bar: after the Session's name on a desktop or
+   * tablet ("top bar"), or in the phone's title ("title"). Present only for a Claude Session
+   * that has reported.
+   */
+  contextUsed(where: "top bar" | "title"): Locator {
+    const scope =
+      where === "title"
+        ? this.phoneTitle
+        : this.page
+            .getByRole("main")
+            .getByRole("navigation", { name: "breadcrumb", exact: true });
+    return scope.getByRole("meter", { name: "Context used", exact: true });
+  }
+
+  /**
+   * On a desktop or tablet: the Context used ring in a Pane's label bar, for the Session that
+   * Pane shows. Found inside the Pane, apart from the top bar's meter of the same name.
+   */
+  paneContextUsed(side: "left" | "right"): Locator {
+    return this.pane(side).getByRole("meter", { name: "Context used", exact: true });
   }
 
   /** Opens a Workspace by clicking its name in the sidebar. */
