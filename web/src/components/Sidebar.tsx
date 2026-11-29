@@ -14,6 +14,7 @@ import { Reorderable } from "./Reorderable";
 import { useSidebarDialogs } from "./SidebarDialogs";
 import { WorkspaceTiles } from "./SidebarTiles";
 import { SessionList, type SidebarMode, WorkspaceItem } from "./SidebarTree";
+import { UsageLimitRings } from "./UsageLimitRings";
 import { UsageLimitRows } from "./UsageLimitRows";
 import { Alert, AlertDescription } from "./ui/alert";
 import {
@@ -62,7 +63,8 @@ interface SidebarProps {
  * Sessions. Only the Open Workspace's row has the new-Session and Workspace menus. Beside
  * the Panes it collapses to a column of tiles (`collapsible="icon"`), remembered on this
  * Device by the caller; on a phone it is the Sidebar's own drawer, always expanded. The
- * owner's Usage limits sit at the very bottom of the expanded footer. Opening
+ * owner's Usage limits sit at the very bottom of the footer: rows when expanded, rings when
+ * collapsed. Opening
  * a Workspace or a Session, and creating one (which can open one), is up to the caller;
  * every other action comes from `useActions`.
  */
@@ -131,6 +133,7 @@ export function Sidebar({
             <TooltipContent side="right">{error}</TooltipContent>
           </Tooltip>
         )}
+        <UsageLimitRings limits={usageLimits} />
       </SidebarFooter>
     </>
   );

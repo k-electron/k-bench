@@ -74,6 +74,47 @@ test("a limit whose reset time passes is announced as out of date with its last 
   await expect(weekly).not.toHaveAttribute("aria-valuetext", /out of date/);
 });
 
+test("the collapsed sidebar shows both Usage limits by name with their values", async ({
+  app,
+  kbench,
+}) => {
+  await openPrime(app, kbench);
+  await app.collapseSidebar();
+  await expect(app.expandSidebarButton).toBeVisible();
+
+  kbench.tellClaude("Prime", `statusline ${usageReading({ fiveHour: 42, weekly: 7 })}`);
+
+  await expect(app.usageLimit("5-hour limit")).toHaveAttribute("aria-valuenow", "42");
+  await expect(app.usageLimit("5-hour limit")).toContainText("42");
+  await expect(app.usageLimit("Weekly limit")).toHaveAttribute("aria-valuenow", "7");
+  await expect(app.usageLimit("Weekly limit")).toContainText("7");
+});
+
+test("the collapsed sidebar announces a limit whose reset time passes as out of date", async ({
+  app,
+  kbench,
+}) => {
+  await openPrime(app, kbench);
+  await app.collapseSidebar();
+  await expect(app.expandSidebarButton).toBeVisible();
+
+  kbench.tellClaude(
+    "Prime",
+    `statusline ${usageReading({ fiveHour: { used: 42, resetsIn: 6 }, weekly: 7 })}`,
+  );
+  const fiveHour = app.usageLimit("5-hour limit");
+  await expect(fiveHour).toHaveAttribute("aria-valuenow", "42");
+  await expect(fiveHour).not.toHaveAttribute("aria-valuetext", /out of date/);
+
+  await expect(fiveHour).toHaveAttribute("aria-valuetext", /out of date/, {
+    timeout: 15_000,
+  });
+  await expect(app.usageLimit("Weekly limit")).not.toHaveAttribute(
+    "aria-valuetext",
+    /out of date/,
+  );
+});
+
 /** Opens a new Workspace, so its Prime runs and can report Usage limits. */
 async function openPrime(app: AppPage, kbench: Kbench) {
   await app.createWorkspace(kbench.instance.makeFolder("project"));

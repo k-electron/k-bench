@@ -39,11 +39,13 @@ export interface UsageLimitView {
   pace: number | null;
   /** The Pace as signed text, such as "+12", "−8" or "±0"; null once out of date. */
   paceText: string | null;
+  /** The Pace in words, such as "12 ahead of Pace" or "on Pace"; null once out of date. */
+  paceWords: string | null;
   /** The time left until its window resets, such as "1h 12m"; null once out of date. */
   resetsIn: string | null;
-  /** How long ago its window reset, such as "3m"; null until it has. */
+  /** How long ago its window reset, such as "3m ago" or "just now"; null until it has. */
   resetAgo: string | null;
-  /** How long ago the reading was received, such as "3m". */
+  /** How long ago the reading was received, such as "3m ago" or "just now". */
   age: string;
   /** All of it in words, for a screen reader. */
   valueText: string;
@@ -94,10 +96,19 @@ export function pace(key: keyof UsageLimits, reading: UsageLimit, now: number): 
   return reading.usedPercentage - windowPassed(key, reading, now);
 }
 
-/** Pace as signed text, as the owner's status line writes it: "+12", "−8", or "±0" exactly on it. */
+/** Pace as signed text, as the owner's status line writes it: "+12", "−8", or "±0" on it. */
 export function paceText(pace: number): string {
-  const sign = pace > 0 ? "+" : pace < 0 ? "−" : "±";
-  return `${sign}${Math.round(Math.abs(pace))}`;
+  const points = Math.round(pace);
+  const sign = points > 0 ? "+" : points < 0 ? "−" : "±";
+  return `${sign}${Math.abs(points)}`;
+}
+
+/** Pace in words, for a screen reader and the tooltip: "12 ahead of Pace", "8 behind Pace" or "on Pace". */
+export function paceWords(pace: number): string {
+  const points = Math.round(pace);
+  if (points > 0) return `${points} ahead of Pace`;
+  if (points < 0) return `${-points} behind Pace`;
+  return "on Pace";
 }
 
 /** How full a share used reads, for a limit still in date. */
@@ -127,9 +138,9 @@ function usageLimitView(
   now: number,
 ): Omit<UsageLimitView, "key" | "name" | "label"> {
   const used = Math.round(Math.min(100, Math.max(0, reading.usedPercentage)));
-  const age = duration(now - reading.receivedAt);
+  const age = ago(now - reading.receivedAt);
   if (isOutOfDate(reading, now)) {
-    const resetAgo = duration(now - reading.resetsAt);
+    const resetAgo = ago(now - reading.resetsAt);
     return {
       used,
       level: "outOfDate",
@@ -138,19 +149,17 @@ function usageLimitView(
       passed: null,
       pace: null,
       paceText: null,
+      paceWords: null,
       resetsIn: null,
       resetAgo,
       age,
-      valueText: `${used}% used, out of date: reset ${resetAgo} ago`,
+      valueText: `${used}% used, out of date: reset ${resetAgo}`,
     };
   }
   const maxed = isMaxed(reading);
   const limitPace = pace(key, reading, now);
   const resetsIn = duration(reading.resetsAt - now);
-  const paceWords =
-    limitPace > 0
-      ? `${Math.round(limitPace)} ahead of Pace`
-      : `${Math.round(-limitPace)} behind Pace`;
+  const words = paceWords(limitPace);
   return {
     used,
     level: usageLevel(reading.usedPercentage),
@@ -159,13 +168,19 @@ function usageLimitView(
     passed: windowPassed(key, reading, now),
     pace: limitPace,
     paceText: paceText(limitPace),
+    paceWords: words,
     resetsIn,
     resetAgo: null,
     age,
     valueText: maxed
       ? `${used}% used, maxed, resets in ${resetsIn}`
-      : `${used}% used, ${paceWords}, resets in ${resetsIn}`,
+      : `${used}% used, ${words}, resets in ${resetsIn}`,
   };
+}
+
+/** How long ago, from a span of time: "3m ago" or "1h 12m ago", and "just now" under a minute. */
+function ago(ms: number): string {
+  return ms < 60_000 ? "just now" : `${duration(ms)} ago`;
 }
 
 /** A span of time, to the minute, such as "3d 4h", "1h 12m" or "5m"; "0m" when not positive. */

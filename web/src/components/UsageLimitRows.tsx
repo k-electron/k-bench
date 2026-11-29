@@ -1,22 +1,8 @@
 import { cn } from "@/lib/utils";
-import type { UsageLevel } from "@/usageLimits";
 import { useUsageLimitViews } from "@/useUsageLimitViews";
 import type { UsageLimits } from "../../../src/shared/state-protocol.ts";
 import { Progress } from "./ui/progress";
-
-/** The share used and the bar's fill, by how full the limit reads. */
-const LEVEL_TEXT: Record<UsageLevel, string> = {
-  neutral: "",
-  warning: "text-status-waiting",
-  critical: "text-destructive",
-  outOfDate: "text-muted-foreground",
-};
-const LEVEL_FILL: Record<UsageLevel, string> = {
-  neutral: "*:bg-foreground/60",
-  warning: "*:bg-status-waiting",
-  critical: "*:bg-destructive",
-  outOfDate: "*:bg-muted-foreground/40",
-};
+import { paceColour, USAGE_LEVEL_COLOURS } from "./usageLimitColours";
 
 /**
  * The owner's Usage limits as the expanded sidebar (and the phone's drawer) shows them: a row
@@ -44,30 +30,30 @@ export function UsageLimitRows({ limits }: { limits: UsageLimits | undefined }) 
         >
           <div className="flex items-baseline gap-2">
             <span className="text-muted-foreground">{limit.label}</span>
-            <span className={cn("font-medium tabular-nums", LEVEL_TEXT[limit.level])}>
+            <span
+              className={cn(
+                "font-medium tabular-nums",
+                USAGE_LEVEL_COLOURS[limit.level].text,
+              )}
+            >
               {limit.used}%
             </span>
             {limit.maxed ? (
               <span className="font-medium text-destructive">Maxed</span>
             ) : limit.paceText !== null && limit.pace !== null ? (
-              <span
-                className={cn(
-                  "tabular-nums",
-                  limit.pace > 0 ? "text-status-waiting" : "text-muted-foreground",
-                )}
-              >
+              <span className={cn("tabular-nums", paceColour(limit.pace))}>
                 {limit.paceText}
               </span>
             ) : null}
             <span className="ml-auto text-muted-foreground tabular-nums">
-              {limit.resetsIn ?? `reset ${limit.resetAgo} ago`}
+              {limit.resetsIn ?? `reset ${limit.resetAgo}`}
             </span>
           </div>
           <div className="relative">
             <Progress
               value={limit.used}
               aria-hidden
-              className={cn("h-1 bg-foreground/10", LEVEL_FILL[limit.level])}
+              className={cn("h-1 bg-foreground/10", USAGE_LEVEL_COLOURS[limit.level].bar)}
             />
             {limit.passed !== null && (
               <div
