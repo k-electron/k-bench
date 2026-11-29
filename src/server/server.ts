@@ -44,8 +44,8 @@ export async function startServer(
   const service = new Service(store, tmux, { workingQuietMs: config.workingQuietMs });
   // Anything on the socket that the store does not know is left over: clean it up first.
   await service.reconcile();
-  // Readings Claude Sessions left while k-bench was down. Each is named after its pane, so
-  // the live Sessions' panes say whose it is.
+  // Readings Claude Sessions left while k-bench was down. Each is named after its Session,
+  // except an earlier k-bench's, named after its pane: the live Sessions' panes say whose.
   const readings = new StatusLineReadings(readingsDir, store);
   const takeReadings = async () => {
     const live = await tmux.listSessions();

@@ -7,7 +7,7 @@ import {
   unlinkSync,
 } from "node:fs";
 import { basename, join } from "node:path";
-import { readClaudeReport, readUsageLimits } from "./claude.ts";
+import { readStatusLine } from "./claude.ts";
 import type { Store } from "./store.ts";
 
 /**
@@ -19,7 +19,7 @@ export function statusLineReadingsDir(dataDir: string): string {
   return join(dataDir, "usage-readings");
 }
 
-/** A reading k-bench has claimed, renamed so a newer one from the same pane can land. */
+/** A reading k-bench has claimed, renamed so a newer one from the same Session can land. */
 const CLAIMED = ".claimed-";
 
 /**
@@ -31,10 +31,11 @@ const ABANDONED_MS = 60_000;
 /**
  * Takes the readings Claude Sessions' status lines leave in the readings folder (see the
  * wrapper in claude.ts) into the store: each one's Model and Context used for the Claude
- * Session whose pane left it, and the owner's Usage limits when it carries them. Each
- * reading is a file holding a whole status line input, named after its tmux pane, so a
- * pane's newer reading replaces one not taken yet; its time is when it was written, so
- * readings left while k-bench was down still count from when Claude Code sent them. Files
+ * Session that left it, and the owner's Usage limits when it carries them. Each reading is a
+ * file holding a whole status line input, named after its Session, so a Session's newer
+ * reading replaces one not taken yet, and a reading left by a Session that has stopped since
+ * is still its own; its time is when it was written, so readings left while k-bench was down
+ * still count from when Claude Code sent them. Files
  * starting with "." other than claimed ones are still being written, and are left alone
  * until they are a minute old, when they are removed as abandoned.
  */
@@ -49,12 +50,14 @@ export class StatusLineReadings {
   }
 
   /**
-   * Records every waiting reading, oldest first, and removes it. `sessions` maps each live
-   * tmux pane's id (such as `%3`) to the Session it belongs to; a reading from a pane not in
-   * it still counts for the Usage limits. A field or window a reading leaves out, or reports
-   * malformed, keeps its last value. Returns whether anything was taken.
+   * Records every waiting reading, oldest first, and removes it. `panes` maps each live tmux
+   * pane's id (such as `%3`) to its Session, for readings an earlier k-bench's wrapper named
+   * after the pane; one whose Session can't be told, or is gone, still counts for the Usage
+   * limits. A field or window a reading leaves out, or reports malformed, keeps its last
+   * value (but see `Store.setClaudeReport` for a new conversation). Returns whether anything
+   * was taken.
    */
-  take(sessions: ReadonlyMap<string, string>): boolean {
+  take(panes: ReadonlyMap<string, string>): boolean {
     const claimed: string[] = [];
     for (const name of readdirSync(this.dir)) {
       if (name.startsWith(CLAIMED)) {
@@ -79,14 +82,7 @@ export class StatusLineReadings {
           const receivedAt = Math.round(statSync(path).mtimeMs);
           const input = readFileSync(path, "utf8");
           unlinkSync(path);
-          // Named `<pane id without its %>.json` by the wrapper.
-          const pane = `%${basename(path, ".json").slice(CLAIMED.length)}`;
-          return {
-            receivedAt,
-            sessionId: sessions.get(pane),
-            limits: readUsageLimits(input),
-            report: readClaudeReport(input),
-          };
+          return { receivedAt, sessionId: whose(path, panes), ...readStatusLine(input) };
         } catch {
           return undefined;
         }
@@ -94,7 +90,7 @@ export class StatusLineReadings {
       .filter((reading) => reading !== undefined)
       .sort((a, b) => a.receivedAt - b.receivedAt);
     this.store.transaction(() => {
-      for (const { receivedAt, sessionId, limits, report } of readings) {
+      for (const { receivedAt, sessionId, usageLimits: limits, report } of readings) {
         if (limits.fiveHour)
           this.store.setUsageLimit("fiveHour", { ...limits.fiveHour, receivedAt });
         if (limits.weekly)
@@ -105,6 +101,17 @@ export class StatusLineReadings {
     });
     return readings.length > 0;
   }
+}
+
+/**
+ * The Session a claimed reading belongs to. The wrapper names a reading `<Session id>.json`.
+ * One launched by an earlier k-bench, still running in a Claude Session started before the
+ * upgrade, names it after its tmux pane, `<pane id without its %>.json`, all digits: that one
+ * is the Session's whose pane it is now, if any.
+ */
+function whose(path: string, panes: ReadonlyMap<string, string>): string | undefined {
+  const name = basename(path, ".json").slice(CLAIMED.length);
+  return /^\d+$/.test(name) ? panes.get(`%${name}`) : name;
 }
 
 /** Removes a reading still being written if it has been for too long to be still going. */

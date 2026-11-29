@@ -217,7 +217,9 @@ export interface StatusLineSetup {
 
 /**
  * The tmux `wait-for` channel the status line wrapper signals once it has left a reading in
- * the readings folder (see `TmuxDriver.watchReadings`).
+ * the readings folder (see `TmuxDriver.watchReadings`). Named for the Usage limits, which
+ * its readings carried first: the wrappers of Claude Sessions launched before that changed
+ * still signal this name, and keep doing so until they restart.
  */
 export const READINGS_CHANNEL = "kb-usage-changed";
 
@@ -275,24 +277,29 @@ function shellWord(text: string): string {
 /**
  * The status line command every launch sets, which Claude Code runs with its status line
  * input (a JSON object) on stdin. It leaves every input for k-bench in the readings folder,
- * one file per pane named after it (written beside, then moved in, so k-bench never reads
- * half of one), and signals the channel: each carries the Session's Model and Context used,
- * and some the Usage limits too. Then it runs the
- * owner's own status line on the same input, so it prints exactly what that prints and exits
- * with its status; with no owner status line it prints nothing.
+ * one file per Claude Session named after its id (written beside, then moved in, so k-bench
+ * never reads half of one), and signals the channel: each carries the Session's Model and
+ * Context used, and some the Usage limits too. The name says whose a reading is even once
+ * the Session has stopped. Then it runs the owner's own status line on the same input, so it
+ * prints exactly what that prints and exits with its status; with no owner status line it
+ * prints nothing.
  *
  * It is plain POSIX `sh` with no `jq`, like the hooks: the server, not the shell, reads the
  * JSON. k-bench's own steps are silenced and can't fail the run. The input is read whole and
  * kept byte for byte: a command substitution drops trailing newlines, so a mark is read after
- * it and dropped. The owner's command and the folder are single-quoted words, never spliced
- * in as script.
+ * it and dropped. The owner's command, the folder and the file name are single-quoted words,
+ * never spliced in as script.
  */
-function statusLineCommand(owner: string | undefined, readingsDir: string): string {
+function statusLineCommand(
+  owner: string | undefined,
+  readingsDir: string,
+  sessionId: string,
+): string {
   return [
     `input=$(cat; printf x); input=\${input%x};`,
     "{",
-    `dir=${shellWord(readingsDir)}; pane=\${TMUX_PANE#%}; tmp="$dir/.$$.tmp";`,
-    `printf '%s' "$input" >"$tmp" && mv -f "$tmp" "$dir/\${pane:-$$}.json" &&`,
+    `dir=${shellWord(readingsDir)}; tmp="$dir/.$$.tmp";`,
+    `printf '%s' "$input" >"$tmp" && mv -f "$tmp" "$dir"/${shellWord(`${sessionId}.json`)} &&`,
     `tmux wait-for -S ${READINGS_CHANNEL} || rm -f "$tmp";`,
     "} >/dev/null 2>&1;",
     owner === undefined ? "exit 0" : `printf '%s' "$input" | sh -c ${shellWord(owner)}`,
@@ -304,12 +311,16 @@ function statusLineCommand(owner: string | undefined, readingsDir: string): stri
  * with its `padding` and `refreshInterval`. Undefined when the owner's settings can't be
  * read, so their status line, whatever it is, stays in charge and only the readings stop.
  */
-function launchStatusLine(folder: string, setup: StatusLineSetup): object | undefined {
+function launchStatusLine(
+  folder: string,
+  sessionId: string,
+  setup: StatusLineSetup,
+): object | undefined {
   const owner = ownerStatusLine(folder, setup.userSettingsDir);
   if (owner === "unreadable") return undefined;
   return {
     type: "command",
-    command: statusLineCommand(owner?.command, setup.readingsDir),
+    command: statusLineCommand(owner?.command, setup.readingsDir, sessionId),
     ...(owner?.padding === undefined ? {} : { padding: owner.padding }),
     ...(owner?.refreshInterval === undefined
       ? {}
@@ -323,6 +334,40 @@ export interface UsageReading {
   resetsAt: number;
 }
 
+/** The Usage limits one status line input reports; a window it leaves out is missing. */
+export interface UsageLimitsReading {
+  fiveHour?: UsageReading;
+  weekly?: UsageReading;
+}
+
+/**
+ * A Claude Session's report as one status line input gives it, with the Claude conversation
+ * it was made on: a field the input leaves out is missing.
+ */
+export interface ClaudeReading extends Partial<ClaudeReport> {
+  /** The Claude conversation's ID, which Claude Code calls `session_id`. */
+  conversationId?: string;
+}
+
+/**
+ * What k-bench reads from one status line input: the owner's Usage limits, and the Claude
+ * Session's report, undefined when the input carries nothing of it. An input that isn't JSON
+ * reads as neither (ADR-0005).
+ */
+export function readStatusLine(input: string): {
+  usageLimits: UsageLimitsReading;
+  report?: ClaudeReading;
+} {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(input);
+  } catch {
+    return { usageLimits: {} };
+  }
+  const report = readClaudeReport(parsed);
+  return { usageLimits: readUsageLimits(parsed), ...(report && { report }) };
+}
+
 /**
  * The Usage limits a status line input reports: `rate_limits.five_hour` and
  * `rate_limits.seven_day`, each `{ used_percentage, resets_at }` (epoch seconds). Claude Code
@@ -330,16 +375,7 @@ export interface UsageReading {
  * reset, so either may be missing. Anything malformed is left out too (ADR-0005): a window
  * counts only with a finite `used_percentage` and `resets_at`.
  */
-export function readUsageLimits(input: string): {
-  fiveHour?: UsageReading;
-  weekly?: UsageReading;
-} {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(input);
-  } catch {
-    return {};
-  }
+function readUsageLimits(parsed: unknown): UsageLimitsReading {
   const limits = field(parsed, "rate_limits");
   const window = (name: string): UsageReading | undefined => {
     const value = field(limits, name);
@@ -354,20 +390,15 @@ export function readUsageLimits(input: string): {
 }
 
 /**
- * The Model and Context used a status line input reports: `model.display_name`, and from
- * `context_window` its `used_percentage`, `total_input_tokens` (the tokens `used_percentage`
- * counts, so taken only beside it) and `context_window_size`. Claude Code sends
- * `used_percentage` as null, and 0 tokens, until a new process's first reply. A field
- * missing, null or malformed is left out, so it keeps its last value;
- * undefined when the input carries none of them, or isn't JSON (ADR-0005).
+ * The Model and Context used a status line input reports, and the conversation they belong
+ * to: `model.display_name`, from `context_window` its `used_percentage`, `total_input_tokens`
+ * (the tokens `used_percentage` counts, so taken only beside it) and `context_window_size`,
+ * and `session_id`. Claude Code sends `used_percentage` as null, and 0 tokens, until a
+ * conversation's or a new process's first reply. A field missing, null or malformed is left
+ * out; undefined when the input carries none of them.
  */
-export function readClaudeReport(input: string): Partial<ClaudeReport> | undefined {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(input);
-  } catch {
-    return undefined;
-  }
+function readClaudeReport(parsed: unknown): ClaudeReading | undefined {
+  const conversationId = field(parsed, "session_id");
   const model = field(field(parsed, "model"), "display_name");
   const context = field(parsed, "context_window");
   const number = (name: string, valid: (value: number) => boolean) => {
@@ -376,7 +407,9 @@ export function readClaudeReport(input: string): Partial<ClaudeReport> | undefin
       ? value
       : undefined;
   };
-  const report: Partial<ClaudeReport> = {
+  const report: ClaudeReading = {
+    ...(typeof conversationId === "string" &&
+      conversationId !== "" && { conversationId }),
     ...(typeof model === "string" && model.trim() !== "" && { model: model.trim() }),
   };
   const contextUsed = number("used_percentage", (value) => value >= 0);
@@ -505,10 +538,12 @@ export function claudeCommand(input: {
   folder: string;
   shell: string;
   program: string;
+  /** The Claude Session's id, which its status line readings are named after. */
+  sessionId: string;
   statusLine: StatusLineSetup;
   launch: ClaudeLaunch;
 }): string[] {
-  const { folder, shell, program, statusLine, launch } = input;
+  const { folder, shell, program, sessionId, statusLine, launch } = input;
   return [
     "/bin/zsh",
     "-f",
@@ -531,6 +566,9 @@ export function claudeCommand(input: {
     launch.options.advisor === "off" ? "1" : "0",
     launch.mode,
     launch.conversationId,
-    ...launchOptionArguments(launch.options, launchStatusLine(folder, statusLine)),
+    ...launchOptionArguments(
+      launch.options,
+      launchStatusLine(folder, sessionId, statusLine),
+    ),
   ];
 }

@@ -11,6 +11,7 @@ import type {
   UsageLimit,
   UsageLimits,
 } from "../shared/state-protocol.ts";
+import type { ClaudeReading } from "./claude.ts";
 import { availableName } from "./naming.ts";
 
 /**
@@ -121,7 +122,15 @@ const MIGRATIONS: Array<string | ((db: DatabaseSync) => void)> = [
     received_at    INTEGER NOT NULL
   );
   `,
+  // The Claude conversation a Claude Session's last report was made on, null until a report
+  // names one: Context used belongs to the conversation, so a new one starts it afresh.
+  "ALTER TABLE claude_reports ADD COLUMN conversation_id TEXT",
 ];
+
+/** In `setClaudeReport`'s upsert: the report names another conversation than the last did. */
+const NEW_CONVERSATION =
+  "excluded.conversation_id IS NOT NULL AND claude_reports.conversation_id IS NOT NULL" +
+  " AND excluded.conversation_id <> claude_reports.conversation_id";
 
 /**
  * Records a Prime and a Worker for every Workspace. Existing Sessions stay as Other Sessions;
@@ -454,24 +463,27 @@ export class Store {
 
   /**
    * Records a Claude Session's report over its last: a field the report leaves out keeps its
-   * last value, and a report received before the last is ignored. A Session that is gone, or
-   * is a shell, is left alone.
+   * last value, except that a report on another Claude conversation than the last (after
+   * `/clear`, say) replaces Context used and its tokens outright, even with nothing. A report
+   * that names no conversation, or follows one that named none, counts as the same one. A
+   * report received before the last is ignored, and a Session that is gone, or is a shell, is
+   * left alone.
    */
-  setClaudeReport(
-    sessionId: string,
-    report: Partial<ClaudeReport>,
-    receivedAt: number,
-  ): void {
+  setClaudeReport(sessionId: string, report: ClaudeReading, receivedAt: number): void {
     this.db
       .prepare(
         `INSERT INTO claude_reports
-           (session_id, model, context_used, tokens_used, context_window, received_at)
-         SELECT id, ?, ?, ?, ?, ? FROM sessions WHERE id = ? AND kind = 'claude'
+           (session_id, model, context_used, tokens_used, context_window, conversation_id,
+            received_at)
+         SELECT id, ?, ?, ?, ?, ?, ? FROM sessions WHERE id = ? AND kind = 'claude'
          ON CONFLICT (session_id) DO UPDATE SET
            model = COALESCE(excluded.model, claude_reports.model),
-           context_used = COALESCE(excluded.context_used, claude_reports.context_used),
-           tokens_used = COALESCE(excluded.tokens_used, claude_reports.tokens_used),
+           context_used = CASE WHEN ${NEW_CONVERSATION} THEN excluded.context_used
+             ELSE COALESCE(excluded.context_used, claude_reports.context_used) END,
+           tokens_used = CASE WHEN ${NEW_CONVERSATION} THEN excluded.tokens_used
+             ELSE COALESCE(excluded.tokens_used, claude_reports.tokens_used) END,
            context_window = COALESCE(excluded.context_window, claude_reports.context_window),
+           conversation_id = COALESCE(excluded.conversation_id, claude_reports.conversation_id),
            received_at = excluded.received_at
          WHERE excluded.received_at >= claude_reports.received_at`,
       )
@@ -480,6 +492,7 @@ export class Store {
         report.contextUsed ?? null,
         report.tokensUsed ?? null,
         report.contextWindow ?? null,
+        report.conversationId ?? null,
         receivedAt,
         sessionId,
       );

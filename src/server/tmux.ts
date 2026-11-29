@@ -36,7 +36,10 @@ const WATCH_RETRY_MS = 1_000;
 /** A Session whose shell is alive, with what tmux holds about it. */
 export interface LiveSession {
   id: string;
-  /** The tmux id of the Session's one pane, such as `%3`, which its status line readings carry. */
+  /**
+   * The tmux id of the Session's one pane, such as `%3`, which an earlier k-bench's status
+   * line wrapper named its readings after.
+   */
   pane: string;
   bell: boolean;
   /**
@@ -257,6 +260,7 @@ export class TmuxDriver {
         folder,
         shell: ownerShell(),
         program,
+        sessionId: id,
         statusLine,
         launch: claude,
       });

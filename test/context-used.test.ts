@@ -3,7 +3,7 @@ import type { SessionState } from "../src/shared/state-protocol.ts";
 import { runFakeStatusLine } from "./harness/fake-claude.ts";
 import { createTestInstance, type State, type TestServer } from "./harness/instance.ts";
 import { pollUntil } from "./harness/poll.ts";
-import { typeIntoSession } from "./harness/tmux.ts";
+import { tmuxSessionNames, typeIntoSession } from "./harness/tmux.ts";
 
 // k-bench learns each Claude Session's Model and Context used from the status line it sets
 // for every Claude Session, the same one that reports the Usage limits. The fake Claude
@@ -33,6 +33,8 @@ async function claudeTerminal(server: TestServer, workspaceId: string) {
  * and no `rate_limits` unless given.
  */
 function report(input: {
+  /** The Claude conversation's ID, Claude Code's `session_id`. */
+  conversation?: string;
   model?: string;
   used?: number | null;
   tokens?: number;
@@ -40,6 +42,7 @@ function report(input: {
   rateLimits?: object;
 }) {
   return JSON.stringify({
+    ...(input.conversation === undefined ? {} : { session_id: input.conversation }),
     ...(input.model === undefined ? {} : { model: { display_name: input.model } }),
     context_window: {
       ...(input.tokens === undefined ? {} : { total_input_tokens: input.tokens }),
@@ -181,6 +184,76 @@ describe("A Claude Session's Model and Context used", () => {
     });
     terminal.run("still here?");
     await terminal.waitForOutput("claude-stub heard: still here?");
+  });
+
+  it("empty when the Session starts a new Claude conversation, as `/clear` does, until it reports a share", async () => {
+    const { server, workspace } = await boot();
+    const { session, terminal } = await claudeTerminal(server, workspace.id);
+    await runFakeStatusLine(
+      terminal,
+      report({
+        conversation: "first",
+        model: "Opus 5.5",
+        used: 42,
+        tokens: 84_000,
+        window: 200_000,
+      }),
+    );
+    await pollUntil(async () => sessionIn(await server.state(), session.id)?.report, {
+      description: "the first conversation's report",
+    });
+
+    // After `/clear`, Claude Code reports the new conversation before its first reply.
+    await runFakeStatusLine(
+      terminal,
+      report({ conversation: "second", model: "Opus 5.5", used: null, window: 200_000 }),
+    );
+    const cleared = await pollUntil(
+      async () => {
+        const now = sessionIn(await server.state(), session.id)?.report;
+        return now?.contextUsed === null ? now : undefined;
+      },
+      { description: "Context used to empty" },
+    );
+
+    expect(cleared).toEqual({
+      model: "Opus 5.5",
+      contextUsed: null,
+      tokensUsed: null,
+      contextWindow: 200_000,
+    });
+  });
+
+  it("take a report made while k-bench was down by a Session that has stopped since", async () => {
+    const { instance, server, workspace } = await boot();
+    const { session } = await claudeTerminal(server, workspace.id);
+    await server.stop();
+
+    // Claude Code redraws its status line one last time, then exits, before k-bench is back.
+    const socket = instance.config.tmuxSocket;
+    typeIntoSession(
+      socket,
+      session.id,
+      `statusline ${report({ model: "Opus 5.5", used: 42 })}`,
+    );
+    typeIntoSession(socket, session.id, "exit 0");
+    await pollUntil(
+      () => !tmuxSessionNames(socket).includes(`kb-${session.id}`) || undefined,
+      {
+        description: "the Session's pane to go",
+      },
+    );
+    const restarted = await instance.start(NO_POLL);
+
+    const now = await pollUntil(
+      async () => {
+        const state = sessionIn(await restarted.state(), session.id);
+        return state?.report ? state : undefined;
+      },
+      { description: "the report made before the Session stopped" },
+    );
+    expect(now.status).toBe("stopped");
+    expect(now.report).toMatchObject({ model: "Opus 5.5", contextUsed: 42 });
   });
 
   it("survive a server restart, take a report made while k-bench was down, and stay while the Session is Stopped", async () => {
