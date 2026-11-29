@@ -70,9 +70,23 @@ test("the top bar's Context used turns from a bar into a ring when the window na
 
   await page.setViewportSize({ width: 1280, height: 800 });
   await expect(meter).toHaveText("61%");
+
+  // However long the Session's name, the ring stays whole and in sight.
+  const name = "a Claude Session with a name long enough to fill the whole top bar";
+  await app.createClaudeSession("project", { name });
+  await expect(app.marker("sidebar", name, "idle")).toBeVisible();
+  await app.terminalIn("right", name).click();
+  await expect(app.headerSession).toHaveText(name);
+  kbench.tellClaude(
+    name,
+    `statusline ${claudeReport({ model: "Opus 5.5", used: 12, tokens: 24_000, window: 200_000 })}`,
+  );
+  await page.setViewportSize({ width: 800, height: 600 });
+  await expect(meter).toHaveText("12");
+  await expect(meter).toBeInViewport({ ratio: 1 });
 });
 
-test("each Pane header shows a Context used ring for the Session its Pane shows, following the right Pane's Tab, and none on a Rail", async ({
+test("each Pane's label bar shows a Context used ring for the Session its Pane shows, following the right Pane's Tab, and none on a Rail", async ({
   app,
   kbench,
   page,
@@ -102,7 +116,7 @@ test("each Pane header shows a Context used ring for the Session its Pane shows,
     "aria-valuetext",
     "12% used, Sonnet 5.5",
   );
-  // No Model text in a Pane header: the tooltip carries it, with the tokens.
+  // No Model text in a label bar: the tooltip carries it, with the tokens.
   await expect(app.pane("left").getByText("Opus 5.5", { exact: true })).toHaveCount(0);
   await expect(app.pane("right").getByText("Sonnet 5.5", { exact: true })).toHaveCount(0);
   await app.paneContextUsed("right").focus();

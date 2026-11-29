@@ -102,7 +102,7 @@ Claude Code sends no new reading of a limit once its window resets, so when a li
 
 The top bar shows the Model of the Claude Session it names, the one Claude Code is using now, so a `/model` switch shows up, and its Context used: how full its Claude conversation's context window is, the same share `/context` gives. They come from the same status line as the Usage limits, so they cost no extra turn or tokens, and show once Claude Code has first redrawn it. A shell never shows them.
 
-The last figures are [kept on your Mac](using-k-bench.md#what-is-kept-where), so a reload, another Device or a restart of k-bench shows them at once, and they go when you delete the Session. A Stopped Claude Session keeps its last figures, greyed: restarting it resumes the same conversation, so they still hold. A figure Claude Code leaves out of a report keeps its last value until a report carries it again.
+Context used follows the Claude conversation, not the Session. When you start a new conversation in the Session, with `/clear` for example, it empties until Claude Code reports the new conversation's share. A Stopped Claude Session keeps its last figures, greyed: restarting it resumes the same conversation, so they still hold. The last figures are [kept on your Mac](using-k-bench.md#what-is-kept-where), so a reload, another Device or a restart of k-bench shows them at once, even for a Session that stopped while k-bench was down, and they go when you delete the Session.
 
 Each Claude Session's row in the expanded sidebar, and in the Phone layout's drawer, shows its Context used as a ring too. In the sidebar the ring is too small for a number, so hover or focus it for the share, Model and tokens.
 

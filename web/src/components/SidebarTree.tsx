@@ -245,9 +245,11 @@ function SessionItem({
   const fixed = session.role !== null;
   const hasMenu = !fixed || stopped;
   const drawer = mode === "drawer";
+  // The ring fits the row: too small for a number in the sidebar, with one in the drawer.
+  const ringSize = drawer ? 28 : 16;
   // Room on the right for what sits over the button there, 4px apart: the ⋯ (24px), the
-  // marker (14px) and the ring (16px, or 28px in the drawer).
-  const ring = contextUsedView(session) === null ? 0 : drawer ? 32 : 20;
+  // marker (14px) and the ring.
+  const ring = contextUsedView(session) === null ? 0 : ringSize + 4;
   const rightPadding = (hasMenu ? 48 : 28) + ring;
   return (
     <SidebarMenuSubItem
@@ -295,23 +297,14 @@ function SessionItem({
         </button>
       </SidebarMenuSubButton>
       <span className="pointer-events-none absolute top-1/2 right-1 flex -translate-y-1/2 items-center gap-1">
-        {drawer ? (
-          <ContextUsedMeter
-            session={session}
-            variant="ring"
-            tooltip={false}
-            ringClassName="size-7"
-          />
-        ) : (
-          <ContextUsedMeter
-            session={session}
-            variant="ring"
-            tooltip
-            showNumber={false}
-            ringClassName="size-4"
-            className="pointer-events-auto"
-          />
-        )}
+        <ContextUsedMeter
+          session={session}
+          variant="ring"
+          tooltip={!drawer}
+          showNumber={drawer}
+          ringSize={ringSize}
+          className={drawer ? undefined : "pointer-events-auto"}
+        />
         <SessionMarker session={session} />
         {hasMenu && (
           <DropdownMenu>

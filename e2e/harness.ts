@@ -224,8 +224,8 @@ export class AppPage {
   }
 
   /**
-   * On a desktop or tablet: the Context used ring in a Pane's header, for the Session that Pane
-   * shows. Found inside the Pane, apart from the top bar's meter of the same name.
+   * On a desktop or tablet: the Context used ring in a Pane's label bar, for the Session that
+   * Pane shows. Found inside the Pane, apart from the top bar's meter of the same name.
    */
   paneContextUsed(side: "left" | "right"): Locator {
     return this.pane(side).getByRole("meter", { name: "Context used", exact: true });

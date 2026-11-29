@@ -14,8 +14,6 @@ export interface ContextUsedView {
   /** The share used, rounded to a whole percent as the Usage limits' share is. */
   used: number;
   level: ContextUsedLevel;
-  /** The Model, or null before Claude Code has reported one. */
-  model: string | null;
   /** What assistive tech reads, such as "42% used, Opus 5.5" (", Stopped" while Stopped). */
   valueText: string;
   /** The tooltip's detail, such as "Opus 5.5 · 84k of 200k tokens". */
@@ -38,7 +36,6 @@ export function contextUsedView(session: SessionState): ContextUsedView | null {
   return {
     used,
     level: stopped ? "stopped" : contextUsedLevel(used),
-    model: report.model,
     valueText: [`${used}% used`, report.model, stopped && "Stopped"]
       .filter(Boolean)
       .join(", "),

@@ -43,7 +43,7 @@ export interface SessionState {
 /**
  * What a Claude Session's Claude Code last reported through its status line, as facts. Each
  * field is null until a report has carried it, and keeps its last value when a report leaves
- * it out.
+ * it out, except that Context used and its tokens start afresh with a new Claude conversation.
  */
 export interface ClaudeReport {
   /** The Model, by Claude Code's display name, such as "Opus 5.5". */

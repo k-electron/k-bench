@@ -40,7 +40,7 @@ export function ContextUsedMeter({
   variant,
   tooltip,
   showNumber = true,
-  ringClassName,
+  ringSize,
   className,
 }: {
   session: SessionState;
@@ -52,8 +52,8 @@ export function ContextUsedMeter({
    * read, and its tooltip gives the share instead.
    */
   showNumber?: boolean;
-  /** Sizes a ring, such as `size-6`; it is otherwise 32px, as the Usage limit rings are. */
-  ringClassName?: string;
+  /** How many pixels across a ring is; 32 unless given, as the Usage limit rings are. */
+  ringSize?: number;
   className?: string;
 }) {
   const view = contextUsedView(session);
@@ -77,7 +77,7 @@ export function ContextUsedMeter({
       {variant === "bar" ? (
         <Bar view={view} />
       ) : (
-        <Ring view={view} showNumber={showNumber} className={ringClassName} />
+        <Ring view={view} showNumber={showNumber} size={ringSize} />
       )}
     </div>
   );
@@ -97,8 +97,20 @@ export function ContextUsedMeter({
   );
 }
 
+/**
+ * The colours a meter at `level` draws with: its fill (`bar` or `ring`) from the Usage limits',
+ * and the share's text, muted while neutral so only a filling conversation catches the eye.
+ */
+function levelColours(level: ContextUsedLevel) {
+  const colours = USAGE_LEVEL_COLOURS[LEVEL_COLOURS[level]];
+  return {
+    ...colours,
+    text: level === "neutral" ? "text-muted-foreground" : colours.text,
+  };
+}
+
 function Bar({ view }: { view: ContextUsedView }) {
-  const colours = USAGE_LEVEL_COLOURS[LEVEL_COLOURS[view.level]];
+  const colours = levelColours(view.level);
   return (
     <div className="flex items-center gap-1.5 text-xs">
       <Progress
@@ -106,14 +118,7 @@ function Bar({ view }: { view: ContextUsedView }) {
         aria-hidden
         className={cn("h-1.5 w-12 bg-foreground/10", colours.bar)}
       />
-      <span
-        className={cn(
-          "font-medium tabular-nums",
-          view.level === "neutral" ? "text-muted-foreground" : colours.text,
-        )}
-      >
-        {view.used}%
-      </span>
+      <span className={cn("font-medium tabular-nums", colours.text)}>{view.used}%</span>
     </div>
   );
 }
@@ -121,89 +126,20 @@ function Bar({ view }: { view: ContextUsedView }) {
 function Ring({
   view,
   showNumber,
-  className,
+  size,
 }: {
   view: ContextUsedView;
   showNumber: boolean;
-  className?: string;
+  size?: number;
 }) {
-  const colours = USAGE_LEVEL_COLOURS[LEVEL_COLOURS[view.level]];
+  const colours = levelColours(view.level);
   return (
     <MeterRing
       used={view.used}
       arc={colours.ring}
       number={showNumber ? view.used : undefined}
-      className={cn(
-        view.level === "neutral" ? "text-muted-foreground" : colours.text,
-        className,
-      )}
+      size={size}
+      className={colours.text}
     />
-  );
-}
-
-/**
- * A Claude Session's Model, as Claude Code last reported it, greyed while it is Stopped.
- * Nothing for a shell or before Claude Code has reported one.
- */
-export function ModelName({
-  session,
-  className,
-}: {
-  session: SessionState;
-  className?: string;
-}) {
-  const model = session.kind === "claude" ? session.report?.model : null;
-  if (!model) return null;
-  return (
-    <span
-      className={cn(
-        "shrink-0 truncate text-xs",
-        session.status === "stopped"
-          ? "text-muted-foreground/60"
-          : "text-muted-foreground",
-        className,
-      )}
-    >
-      {model}
-    </span>
-  );
-}
-
-/**
- * The top bar's container, which `TopBarContextUsed` sizes itself by: the top bar's own width,
- * so a narrow desktop window gets what the phone gets, whatever the layout.
- */
-export const TOP_BAR_CONTAINER = "@container/topbar";
-
-/**
- * A Claude Session's Model and Context used as the top bar shows them, after the Session's
- * name, inside `TOP_BAR_CONTAINER`. As the top bar narrows, the Workspace name is cut first (the
- * caller lets only it shrink), then below 36rem the bar gives way to a ring with the share in
- * its centre, then below 20rem the Model hides. The Session's name and the ring stay whole.
- */
-export function TopBarContextUsed({
-  session,
-  tooltip,
-}: {
-  session: SessionState;
-  tooltip: boolean;
-}) {
-  return (
-    <>
-      <ModelName session={session} className="ml-1 @max-[20rem]/topbar:hidden" />
-      <ContextUsedMeter
-        session={session}
-        variant="bar"
-        tooltip={tooltip}
-        className="@max-[36rem]/topbar:hidden"
-      />
-      <ContextUsedMeter
-        session={session}
-        variant="ring"
-        tooltip={tooltip}
-        ringClassName="size-7"
-        className="hidden @max-[36rem]/topbar:flex"
-      />
-    </>
   );
 }

@@ -152,9 +152,9 @@ export function WorkspaceView({
     <div
       role="group"
       aria-label={side === "left" ? "Left Pane" : "Right Pane"}
-      // Capture, so clicking into the terminal counts. Focus on the header's Context used ring
-      // is only there to open its tooltip, so it leaves the keyboard where it is rather than
-      // handing it to this Pane's terminal.
+      // Capture, so clicking into the terminal counts. Focus on the label bar's Context used
+      // ring is only there to open its tooltip, so it leaves the keyboard where it is rather
+      // than handing it to this Pane's terminal.
       onFocusCapture={(event) => {
         if (!(event.target as Element).closest('[role="meter"]'))
           view.focusTerminal(side);
@@ -172,7 +172,7 @@ export function WorkspaceView({
                 session={content.session}
                 variant="ring"
                 tooltip
-                ringClassName="size-7"
+                ringSize={28}
                 className="ml-auto"
               />
             )}

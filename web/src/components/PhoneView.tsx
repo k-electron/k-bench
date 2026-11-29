@@ -16,10 +16,10 @@ import { sessionsByRole } from "../../../src/shared/session-roles.ts";
 import type { SessionState, WorkspaceState } from "../../../src/shared/state-protocol.ts";
 import type { PhoneView as View } from "../phoneView";
 import type { HintMarker } from "../workspaces";
-import { TopBarContextUsed } from "./ContextUsedMeter";
 import { SessionIcon } from "./SessionIcon";
 import { SessionMarker } from "./SessionMarker";
 import { MARKER_SAYS, StatusDot } from "./StatusDot";
+import { GIVES_WAY_FIRST, TopBarContextUsed } from "./TopBarContextUsed";
 import { WorkspaceTile } from "./WorkspaceTile";
 import { SessionBody } from "./WorkspaceView";
 
@@ -71,7 +71,8 @@ export function PhoneMenuButton({ view, onOpen }: { view: View; onOpen: () => vo
 
 /**
  * The phone's title beside the Menu button, a breadcrumb `Workspace › Session ⌄`. When space
- * runs short the Workspace's name is cut off first, and the Session's name keeps its width. A
+ * runs short the Workspace's name is cut off first, then the Model (see `TopBarContextUsed`),
+ * and the Session's name keeps its width. A
  * dot on the Workspace's name says another of its Sessions has a Bell. Tapping it opens the
  * Sessions sheet. A Claude Session's Model and Context used, then its marker, follow it,
  * outside the button: a button's content is no more than its label to assistive tech, which
@@ -91,7 +92,10 @@ export function PhoneTitle({ view }: { view: View }) {
           <button
             type="button"
             aria-label={session ? `${workspace.name} › ${session.name}` : workspace.name}
-            className="flex min-w-0 items-center gap-1 rounded-md px-1.5 py-1 outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50"
+            className={cn(
+              "grid grid-flow-col grid-cols-[minmax(0,max-content)] items-center gap-1 rounded-md px-1.5 py-1 outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50",
+              GIVES_WAY_FIRST,
+            )}
           >
             <span className={cn("relative flex min-w-0", view.bellHere && "pr-2")}>
               <span
@@ -113,7 +117,7 @@ export function PhoneTitle({ view }: { view: View }) {
                 <span aria-hidden="true" className="shrink-0 text-muted-foreground">
                   {" › "}
                 </span>
-                <span className="shrink-0 text-foreground">{session.name}</span>
+                <span className="whitespace-nowrap text-foreground">{session.name}</span>
               </>
             )}
             <ChevronDownIcon
