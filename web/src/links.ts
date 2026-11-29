@@ -106,6 +106,11 @@ export function clicksOpenLinks(
     // Like a button: it opens only if released over the Link it was pressed on.
     if (event.button === 0 && hovered && sameLink(hovered, link)) openLink(link.address);
   };
+  // A press released off the terminal opens nothing, and must not open on a later release.
+  // On the window's bubble phase, so a release on the terminal is handled first.
+  const onMouseUpElsewhere = () => {
+    pressed = undefined;
+  };
 
   const showModifier = (held: boolean) =>
     element.classList.toggle("link-modifier-held", held);
@@ -116,6 +121,7 @@ export function clicksOpenLinks(
   element.addEventListener("mousedown", onMouseDown, true);
   element.addEventListener("mouseup", onMouseUp, true);
   element.addEventListener("mousemove", onMouseMove, true);
+  window.addEventListener("mouseup", onMouseUpElsewhere);
   window.addEventListener("keydown", onKey, true);
   window.addEventListener("keyup", onKey, true);
   window.addEventListener("blur", onBlur);
@@ -126,6 +132,7 @@ export function clicksOpenLinks(
       element.removeEventListener("mousedown", onMouseDown, true);
       element.removeEventListener("mouseup", onMouseUp, true);
       element.removeEventListener("mousemove", onMouseMove, true);
+      window.removeEventListener("mouseup", onMouseUpElsewhere);
       window.removeEventListener("keydown", onKey, true);
       window.removeEventListener("keyup", onKey, true);
       window.removeEventListener("blur", onBlur);

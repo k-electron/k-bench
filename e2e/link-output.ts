@@ -3,6 +3,9 @@ import type { BrowserContext, Locator } from "@playwright/test";
 /** Where test Links point: never on the network, since every test routes it (`answerOffline`). */
 export const SITE = "https://links.k-bench.test";
 
+/** A path far wider than any terminal, so an address with it wraps. */
+export const LONG_PATH = Array.from({ length: 40 }, (_, i) => `part${i}`).join("-");
+
 /** Answers every address under `SITE` in `context`'s browser tabs, so a run never leaves the machine. */
 export async function answerOffline(context: BrowserContext): Promise<void> {
   await context.route(`${SITE}/**`, (route) =>

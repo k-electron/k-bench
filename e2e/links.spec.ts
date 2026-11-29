@@ -1,6 +1,12 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./harness.ts";
-import { answerOffline, drawnAt, printHyperlink, SITE } from "./link-output.ts";
+import {
+  answerOffline,
+  drawnAt,
+  LONG_PATH,
+  printHyperlink,
+  SITE,
+} from "./link-output.ts";
 
 /** Fails the test if any dialog, such as a confirm box, shows on `page`. */
 function refuseDialogs(page: Page): void {
@@ -49,12 +55,14 @@ test("Cmd-clicking a hyperlink that wraps, or a plain-text address, opens its wh
     "force-hyperlink-1",
   );
 
-  // Far wider than the terminal, so the hyperlink wraps; its last word is on a later row.
-  const path = Array.from({ length: 40 }, (_, i) => `part${i}`).join("-");
-  const address = `${SITE}/${path}/wrapped-end`;
+  // The hyperlink wraps; its last word is on a later row.
+  const address = `${SITE}/${LONG_PATH}/wrapped-end`;
   await app.runCommand(
     terminal,
-    printHyperlink(`${SITE}/${path}/wrapped''-end`, `${SITE}/${path}/wrapped''-end`),
+    printHyperlink(
+      `${SITE}/${LONG_PATH}/wrapped''-end`,
+      `${SITE}/${LONG_PATH}/wrapped''-end`,
+    ),
     "wrapped-end",
   );
   const tail = await drawnAt(terminal, "wrapped-end");
@@ -102,12 +110,50 @@ test("Cmd-clicking a file:// hyperlink, or a plain-text address that runs to the
     printHyperlink("file:///etc/hosts", "local-file''-link"),
     "local-file-link",
   );
-  // Far wider than the terminal, so it wraps and would open cut off.
-  const path = Array.from({ length: 40 }, (_, i) => `part${i}`).join("-");
-  await app.runCommand(terminal, `echo ${SITE}/edge''-start-${path}`, "part39");
+  // It wraps, so it would open cut off.
+  await app.runCommand(terminal, `echo ${SITE}/edge''-start-${LONG_PATH}`, "part39");
 
   await clickAt(page, await drawnAt(terminal, "local-file-link"), modifier);
   await clickAt(page, await drawnAt(terminal, "edge-start"), modifier);
+
+  // biome-ignore lint/plugin: proving no browser tab opens needs a wait; nothing else would signal it.
+  await page.waitForTimeout(1_000);
+  expect(context.pages()).toHaveLength(1);
+});
+
+test("a Cmd-press on a Link released off the terminal opens nothing, even when a later drag ends on that Link", async ({
+  app,
+  kbench,
+  page,
+  context,
+}) => {
+  await answerOffline(context);
+  const modifier = await linkModifier(page);
+  await app.createWorkspace(kbench.instance.makeFolder("project"));
+  await app.createSession("project");
+  const terminal = app.terminal("session 1");
+  await app.runCommand(terminal, `echo ${SITE}/pressed''-then-left`, "pressed-then-left");
+  const link = await drawnAt(terminal, "pressed-then-left");
+  const sidebar = await app.sidebar.boundingBox();
+  if (!sidebar) throw new Error("the sidebar is not visible");
+  // Below the sidebar's rows, where a press starts nothing.
+  const offTerminal = {
+    x: sidebar.x + sidebar.width / 2,
+    y: sidebar.y + sidebar.height - 20,
+  };
+
+  // Pressed on the Link, then dragged off the terminal and released there: no click.
+  await page.mouse.move(link.x, link.y);
+  await page.keyboard.down(modifier);
+  await page.mouse.down();
+  await page.mouse.move(offTerminal.x, offTerminal.y, { steps: 5 });
+  await page.mouse.up();
+  await page.keyboard.up(modifier);
+
+  // A plain drag from off the terminal that ends on the Link.
+  await page.mouse.down();
+  await page.mouse.move(link.x, link.y, { steps: 5 });
+  await page.mouse.up();
 
   // biome-ignore lint/plugin: proving no browser tab opens needs a wait; nothing else would signal it.
   await page.waitForTimeout(1_000);

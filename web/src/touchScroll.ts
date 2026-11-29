@@ -40,23 +40,23 @@ interface Sample {
  * the same way while gliding adds to the speed, capped at a screenful of lines per frame.
  * A touch during a glide stops it and is otherwise swallowed: no tap reaches the terminal.
  *
- * Any other touch of one finger that lifts close to where it landed is a tap. `tap` may claim
- * it by returning true, and then the browser makes no click of it (no focus, no on-screen
- * keyboard, nothing for the terminal) and the finger's slight drift starts no glide. An
- * unclaimed tap goes on as before.
+ * Any other touch of one finger that scrolls no line and lifts close to where it landed is a
+ * tap, at the point it landed. `tap` may claim it by returning true, and then the browser
+ * makes no click of it (no focus, no on-screen keyboard, nothing for the terminal) and the
+ * finger's slight drift starts no glide. An unclaimed tap goes on as before.
  * Returns a function that stops listening and ends any glide.
  */
 export function touchScrolls(
   element: HTMLElement,
   target: ScrollTarget,
-  tap: (point: { clientX: number; clientY: number }) => boolean = () => false,
+  tap: (point: { clientX: number; clientY: number }) => boolean,
 ): () => void {
   /** Pixels scrolled but not yet a whole line, carried from drag into glide. */
   let carry = 0;
   let samples: Sample[] = [];
   let lastY: number | undefined;
   let touchedAt = 0;
-  /** Where the current touch landed, while it may still be a tap. */
+  /** Where the current touch landed, while it may still be a tap: until it strays or scrolls. */
   let tapFrom: { clientX: number; clientY: number } | undefined;
 
   let glideSpeed = 0; // px/ms, in `scroll`'s direction
@@ -65,13 +65,15 @@ export function touchScrolls(
   /** The speed of a glide the current touch stopped, for stacking a flick onto. */
   let stoppedSpeed = 0;
 
-  const move = (pixels: number) => {
+  /** Scrolls by `pixels`, carrying any part of a line; returns how many lines it scrolled. */
+  const move = (pixels: number): number => {
     carry += pixels;
     const height = target.lineHeight();
     const lines = Math.trunc(carry / height);
-    if (lines === 0) return;
+    if (lines === 0) return 0;
     carry -= lines * height;
     target.scroll(lines);
+    return lines;
   };
 
   const maxSpeed = () => element.clientHeight / FRAME_MS;
@@ -147,7 +149,7 @@ export function touchScrolls(
       tapFrom = undefined;
     }
     // Dragging down pulls earlier lines into view, as the wheel does when rolled up.
-    move(lastY - touch.clientY);
+    if (move(lastY - touch.clientY) !== 0) tapFrom = undefined;
     lastY = touch.clientY;
     const now = performance.now();
     samples.push({ time: now, y: touch.clientY });
@@ -163,10 +165,9 @@ export function touchScrolls(
       Math.sign(speed) === Math.sign(stoppedSpeed) && now - touchedAt <= STACK_WITHIN_MS;
     if (stacks) speed += stoppedSpeed;
     stoppedSpeed = 0;
-    const tapped = tapFrom !== undefined;
+    const landed = tapFrom;
     tapFrom = undefined;
-    const lifted = event.changedTouches[0];
-    if (tapped && lifted && tap(lifted)) event.preventDefault();
+    if (landed && tap(landed)) event.preventDefault();
     else if (Math.abs(speed) >= MIN_GLIDE_SPEED) startGlide(speed);
   };
 
