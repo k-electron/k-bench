@@ -98,7 +98,7 @@ Each Session keeps up to 50,000 lines of History on your Mac, so it is there how
 - **Scroll** with the mouse wheel or trackpad. Scroll back to the bottom, or press `q`, to return to the live screen. In the Phone layout, drag with one finger, or flick to glide.
 - **Copy** by dragging over text with the mouse: it is copied when you let go. If that doesn't work in your browser, hold **Shift** while you drag, then copy with `⌘C`.
 - The Phone layout has no way to select text. Use a desktop browser to copy from a Session.
-- **Open a Link** on a desktop with `⌘`-click (Ctrl-click off a Mac). It opens in a new browser tab, whole even when it wraps, and the Session never sees the click. A plain click or a drag works as on any other text. Sessions start with `FORCE_HYPERLINK=1` so that Claude Code marks its Links; a Claude Session started before you upgraded needs a restart for that.
+- **Open a Link** on a desktop with `⌘`-click (Ctrl-click off a Mac). It opens in a new browser tab, and the Session never sees the click. A Link the program marks opens whole even when it wraps. A web address printed as plain text is a Link too, unless it runs to the right edge: it has probably wrapped, and would open cut off. A plain click or a drag works as on any other text. Sessions start with `FORCE_HYPERLINK=1` so that Claude Code marks its Links; a Claude Session started before you upgraded needs a restart for that.
 
 For what Focus view does to the History, see [Focus view](claude-code.md#focus-view).
 
