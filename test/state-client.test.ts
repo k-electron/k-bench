@@ -102,6 +102,7 @@ describe("State client", () => {
     shown = {
       openWorkspaceId: shown?.openWorkspaceId ?? null,
       workspaces: [...(shown?.workspaces ?? [])].reverse(),
+      usageLimits: { fiveHour: null, weekly: null },
     };
     expect(workspaceNames(shown)).not.toEqual(serverOrder);
 

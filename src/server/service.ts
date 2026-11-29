@@ -499,6 +499,7 @@ export class Service {
         })),
         rightPane: this.rightPane(workspace.id),
       })),
+      usageLimits: this.store.getUsageLimits(),
     };
   }
 

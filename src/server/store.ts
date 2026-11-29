@@ -7,6 +7,8 @@ import type {
   RightPaneState,
   SessionKind,
   SessionRole,
+  UsageLimit,
+  UsageLimits,
 } from "../shared/state-protocol.ts";
 import { availableName } from "./naming.ts";
 
@@ -92,6 +94,17 @@ const MIGRATIONS: Array<string | ((db: DatabaseSync) => void)> = [
     workspace_id TEXT PRIMARY KEY REFERENCES workspaces(id) ON DELETE CASCADE,
     shown        TEXT,
     tabs         TEXT NOT NULL
+  );
+  `,
+  // The Host's last reading of each of the owner's Usage limits: the share used, when its
+  // window resets and when the reading came (both milliseconds). One row per limit, none
+  // until the first reading of it.
+  `
+  CREATE TABLE usage_limits (
+    name            TEXT PRIMARY KEY CHECK (name IN ('five_hour', 'weekly')),
+    used_percentage REAL NOT NULL,
+    resets_at       INTEGER NOT NULL,
+    received_at     INTEGER NOT NULL
   );
   `,
 ];
@@ -366,6 +379,51 @@ export class Store {
          ON CONFLICT (id) DO UPDATE SET workspace_id = excluded.workspace_id`,
       )
       .run(workspaceId);
+  }
+
+  /** The last reading of each Usage limit; null for one never read. */
+  getUsageLimits(): UsageLimits {
+    const rows = this.db
+      .prepare(
+        `SELECT name, used_percentage AS usedPercentage, resets_at AS resetsAt,
+                received_at AS receivedAt
+         FROM usage_limits`,
+      )
+      .all() as unknown as Array<UsageLimit & { name: string }>;
+    const limit = (name: string): UsageLimit | null => {
+      const row = rows.find((r) => r.name === name);
+      return row
+        ? {
+            usedPercentage: row.usedPercentage,
+            resetsAt: row.resetsAt,
+            receivedAt: row.receivedAt,
+          }
+        : null;
+    };
+    return { fiveHour: limit("five_hour"), weekly: limit("weekly") };
+  }
+
+  /**
+   * Records a reading of one Usage limit in place of the last, unless the last was received
+   * later: the newest reading wins whatever order they are recorded in.
+   */
+  setUsageLimit(limit: keyof UsageLimits, reading: UsageLimit): void {
+    this.db
+      .prepare(
+        `INSERT INTO usage_limits (name, used_percentage, resets_at, received_at)
+         VALUES (?, ?, ?, ?)
+         ON CONFLICT (name) DO UPDATE SET
+           used_percentage = excluded.used_percentage,
+           resets_at = excluded.resets_at,
+           received_at = excluded.received_at
+         WHERE excluded.received_at >= usage_limits.received_at`,
+      )
+      .run(
+        limit === "fiveHour" ? "five_hour" : "weekly",
+        reading.usedPercentage,
+        reading.resetsAt,
+        reading.receivedAt,
+      );
   }
 
   /**

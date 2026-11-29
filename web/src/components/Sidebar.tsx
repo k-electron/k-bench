@@ -14,6 +14,7 @@ import { Reorderable } from "./Reorderable";
 import { useSidebarDialogs } from "./SidebarDialogs";
 import { WorkspaceTiles } from "./SidebarTiles";
 import { SessionList, type SidebarMode, WorkspaceItem } from "./SidebarTree";
+import { UsageLimitRows } from "./UsageLimitRows";
 import { Alert, AlertDescription } from "./ui/alert";
 import {
   Sidebar as ShadSidebar,
@@ -60,7 +61,8 @@ interface SidebarProps {
  * letter tile, and only the Open Workspace unfolded into its Prime, Worker and Other
  * Sessions. Only the Open Workspace's row has the new-Session and Workspace menus. Beside
  * the Panes it collapses to a column of tiles (`collapsible="icon"`), remembered on this
- * Device by the caller; on a phone it is the Sidebar's own drawer, always expanded. Opening
+ * Device by the caller; on a phone it is the Sidebar's own drawer, always expanded. The
+ * owner's Usage limits sit at the very bottom of the expanded footer. Opening
  * a Workspace or a Session, and creating one (which can open one), is up to the caller;
  * every other action comes from `useActions`.
  */
@@ -76,6 +78,7 @@ export function Sidebar({
 }: SidebarProps) {
   const actions = useActions();
   const workspaces = state?.workspaces ?? [];
+  const usageLimits = state?.usageLimits;
   const { newClaude, editWorkspace, editSession, dialogs } = useSidebarDialogs({
     workspaces,
     onCreateClaudeSession,
@@ -182,12 +185,15 @@ export function Sidebar({
           </Reorderable>
         </SidebarGroup>
       </SidebarContent>
-      {error && (
+      {(error || usageLimits?.fiveHour || usageLimits?.weekly) && (
         <SidebarFooter>
-          <Alert variant="destructive" className="px-3 py-2">
-            <TriangleAlertIcon />
-            <AlertDescription className="text-xs">{error}</AlertDescription>
-          </Alert>
+          {error && (
+            <Alert variant="destructive" className="px-3 py-2">
+              <TriangleAlertIcon />
+              <AlertDescription className="text-xs">{error}</AlertDescription>
+            </Alert>
+          )}
+          <UsageLimitRows limits={usageLimits} />
         </SidebarFooter>
       )}
     </>

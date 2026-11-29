@@ -24,6 +24,12 @@ export interface InstanceConfig {
    * shorten it; it is not a setting.
    */
   workingQuietMs: number;
+  /**
+   * The folder holding the owner's user-level Claude Code settings (`settings.json`), where a
+   * Claude Session looks for the owner's own status line. It exists so tests can point it at
+   * a throwaway folder; it is not a setting.
+   */
+  claudeUserSettingsDir: string;
 }
 
 const PRESETS = {
@@ -71,5 +77,6 @@ export function resolveConfig(
     pickerRoot: resolve(env.K_BENCH_PICKER_ROOT ?? homedir()),
     claudeProgram: "claude",
     workingQuietMs: 15_000,
+    claudeUserSettingsDir: join(homedir(), ".claude"),
   };
 }
