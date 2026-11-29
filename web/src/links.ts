@@ -1,4 +1,4 @@
-import type { IBufferRange, Terminal } from "@xterm/xterm";
+import type { IBufferRange, ILinkProvider, Terminal } from "@xterm/xterm";
 
 /**
  * Links: web addresses in a Session's output that open in a new browser tab. This is the one
@@ -131,4 +131,79 @@ export function clicksOpenLinks(
       window.removeEventListener("blur", onBlur);
     },
   };
+}
+
+/** A cell of a terminal's buffer, 1-based, as xterm.js's link providers count them. */
+interface BufferCell {
+  x: number;
+  y: number;
+}
+
+/** The cell of `terminal` drawn at `point` on the page, or undefined if it is off the grid. */
+function cellAt(
+  terminal: Terminal,
+  point: { clientX: number; clientY: number },
+): BufferCell | undefined {
+  const screen = terminal.element?.querySelector(".xterm-screen");
+  if (!screen) return undefined;
+  const box = screen.getBoundingClientRect();
+  const column = Math.floor(((point.clientX - box.left) / box.width) * terminal.cols);
+  const row = Math.floor(((point.clientY - box.top) / box.height) * terminal.rows);
+  if (column < 0 || column >= terminal.cols || row < 0 || row >= terminal.rows) {
+    return undefined;
+  }
+  return { x: column + 1, y: row + 1 + terminal.buffer.active.viewportY };
+}
+
+/** The link providers xterm.js asks as the pointer moves: its own for hyperlinks (OSC 8) first. */
+function linkProviders(terminal: Terminal): ILinkProvider[] {
+  const internals = terminal as unknown as {
+    _core?: { _linkProviderService?: { linkProviders?: ILinkProvider[] } };
+  };
+  const providers = internals._core?._linkProviderService?.linkProviders;
+  if (!providers) {
+    console.warn("xterm.js no longer lists its link providers; a tap opens no Link");
+    return [];
+  }
+  return providers;
+}
+
+/**
+ * The address of the Link drawn at `cell` in `terminal`, if there is one. xterm.js finds a
+ * link only under a hovering pointer, which a finger isn't, so this asks every link provider
+ * the terminal has, in xterm.js's order, as a hover would. A provider must answer at once to
+ * be heard: a tap is claimed or let through while the finger's lift is still being handled.
+ */
+function linkAt(terminal: Terminal, cell: BufferCell): string | undefined {
+  const at = (position: BufferCell) => position.y * terminal.cols + position.x;
+  for (const provider of linkProviders(terminal)) {
+    let found: string | undefined;
+    provider.provideLinks(cell.y, (links) => {
+      for (const link of links ?? []) {
+        const { start, end } = link.range;
+        if (found === undefined && at(start) <= at(cell) && at(cell) <= at(end)) {
+          found = link.text;
+        }
+        link.dispose?.();
+      }
+    });
+    if (found !== undefined && isLinkAddress(found)) return found;
+  }
+  return undefined;
+}
+
+/**
+ * Opens the Link that a tap at `point` lands on in `terminal`. Returns whether there was one,
+ * in which case the caller swallows the tap: it must neither focus the terminal (raising the
+ * on-screen keyboard) nor reach the Session as a click.
+ */
+export function tapOpensLink(
+  terminal: Terminal,
+  point: { clientX: number; clientY: number },
+): boolean {
+  const cell = cellAt(terminal, point);
+  const address = cell && linkAt(terminal, cell);
+  if (!address) return false;
+  openLink(address);
+  return true;
 }

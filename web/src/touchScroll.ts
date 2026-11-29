@@ -25,6 +25,8 @@ const SETTLE_MS = 400;
 /** A flick this soon after touching down during a glide adds to the glide's speed. */
 const STACK_WITHIN_MS = 300;
 const FRAME_MS = 1000 / 60;
+/** A finger that strays further than this (px, either way) before lifting made no tap. */
+const TAP_SLOP_PX = 10;
 
 interface Sample {
   time: number;
@@ -37,14 +39,24 @@ interface Sample {
  * to an even stop. Another flick
  * the same way while gliding adds to the speed, capped at a screenful of lines per frame.
  * A touch during a glide stops it and is otherwise swallowed: no tap reaches the terminal.
+ *
+ * Any other touch of one finger that lifts close to where it landed, without gliding, is a
+ * tap. `tap` may claim it by returning true, and then the browser makes no click of it: no
+ * focus, no on-screen keyboard, nothing for the terminal. An unclaimed tap goes on as before.
  * Returns a function that stops listening and ends any glide.
  */
-export function touchScrolls(element: HTMLElement, target: ScrollTarget): () => void {
+export function touchScrolls(
+  element: HTMLElement,
+  target: ScrollTarget,
+  tap: (point: { clientX: number; clientY: number }) => boolean = () => false,
+): () => void {
   /** Pixels scrolled but not yet a whole line, carried from drag into glide. */
   let carry = 0;
   let samples: Sample[] = [];
   let lastY: number | undefined;
   let touchedAt = 0;
+  /** Where the current touch landed, while it may still be a tap. */
+  let tapFrom: { clientX: number; clientY: number } | undefined;
 
   let glideSpeed = 0; // px/ms, in `scroll`'s direction
   let glideFrame: number | undefined;
@@ -113,6 +125,10 @@ export function touchScrolls(element: HTMLElement, target: ScrollTarget): () => 
       event.preventDefault(); // no tap, focus or keyboard from a touch that stops a glide
     }
     const touch = event.touches.length === 1 ? event.touches[0] : undefined;
+    tapFrom =
+      touch && !event.defaultPrevented
+        ? { clientX: touch.clientX, clientY: touch.clientY }
+        : undefined;
     lastY = touch?.clientY;
     touchedAt = performance.now();
     samples = touch ? [{ time: touchedAt, y: touch.clientY }] : [];
@@ -122,6 +138,13 @@ export function touchScrolls(element: HTMLElement, target: ScrollTarget): () => 
     const touch = event.touches[0];
     if (lastY === undefined || !touch || event.touches.length !== 1) return;
     event.preventDefault();
+    if (
+      tapFrom &&
+      (Math.abs(touch.clientX - tapFrom.clientX) > TAP_SLOP_PX ||
+        Math.abs(touch.clientY - tapFrom.clientY) > TAP_SLOP_PX)
+    ) {
+      tapFrom = undefined;
+    }
     // Dragging down pulls earlier lines into view, as the wheel does when rolled up.
     move(lastY - touch.clientY);
     lastY = touch.clientY;
@@ -139,17 +162,22 @@ export function touchScrolls(element: HTMLElement, target: ScrollTarget): () => 
       Math.sign(speed) === Math.sign(stoppedSpeed) && now - touchedAt <= STACK_WITHIN_MS;
     if (stacks) speed += stoppedSpeed;
     stoppedSpeed = 0;
+    const tapped = tapFrom !== undefined;
+    tapFrom = undefined;
+    const lifted = event.changedTouches[0];
     if (Math.abs(speed) >= MIN_GLIDE_SPEED) startGlide(speed);
+    else if (tapped && lifted && tap(lifted)) event.preventDefault();
   };
 
   const onCancel = () => {
     lastY = undefined;
+    tapFrom = undefined;
     stoppedSpeed = 0;
   };
 
   element.addEventListener("touchstart", onStart, { passive: false });
   element.addEventListener("touchmove", onMove, { passive: false });
-  element.addEventListener("touchend", onEnd);
+  element.addEventListener("touchend", onEnd, { passive: false });
   element.addEventListener("touchcancel", onCancel);
   return () => {
     stopGlide();

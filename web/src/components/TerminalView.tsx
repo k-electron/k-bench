@@ -3,7 +3,7 @@ import { UnicodeGraphemesAddon } from "@xterm/addon-unicode-graphemes";
 import { type IDisposable, type IEvent, Terminal } from "@xterm/xterm";
 import { useEffect, useRef, useState } from "react";
 import type { SessionKind } from "../../../src/shared/state-protocol.ts";
-import { clicksOpenLinks } from "../links";
+import { clicksOpenLinks, tapOpensLink } from "../links";
 import { type MirroredField, mirrorTypedLine } from "../mirroredField";
 import { useSmartTypingChoice, useSmartTypingOffered } from "../smartTyping";
 import { createTerminalConnection } from "../terminalConnection";
@@ -16,6 +16,7 @@ import {
   terminalTheme,
 } from "../terminalLook";
 import { touchScrolls } from "../touchScroll";
+import { useIsPhone } from "../useIsPhone";
 import { wheelReports } from "../wheelReports";
 
 /** The terminal WebSocket URL for a path from `terminalPath`. */
@@ -169,6 +170,9 @@ export function TerminalView({
   const [terminal, setTerminal] = useState<Terminal | null>(null);
   const takeFocusRef = useRef(focused && takesFocus);
   takeFocusRef.current = focused && takesFocus;
+  // A tap opens a Link only in the Phone layout; elsewhere a Link takes a Cmd-click.
+  const phoneRef = useRef(false);
+  phoneRef.current = useIsPhone();
   // Smart typing (ADR 0006): offered on an iPhone in the phone layout, and there on or off
   // per Session. A change is applied at once, but the keyboard only reads the field's
   // settings when it opens, and the switch is only reachable with the keyboard down.
@@ -241,7 +245,11 @@ export function TerminalView({
         typedLine.current?.clear();
       });
       const reports = wheelReports(terminal);
-      const stopTouchScroll = touchScrolls(element, reports);
+      const stopTouchScroll = touchScrolls(
+        element,
+        reports,
+        (point) => phoneRef.current && tapOpensLink(terminal, point),
+      );
 
       const connection = createTerminalConnection({
         sessionId,
