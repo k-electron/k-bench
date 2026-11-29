@@ -33,6 +33,27 @@ export interface SessionState {
   bell: boolean;
   /** A running Claude Session's state; null for a shell and for a Stopped Session. */
   activity: SessionActivity | null;
+  /**
+   * A Claude Session's Model and Context used as Claude Code last reported them, kept while
+   * it is Stopped; null for a shell and before Claude Code has reported.
+   */
+  report: ClaudeReport | null;
+}
+
+/**
+ * What a Claude Session's Claude Code last reported through its status line, as facts. Each
+ * field is null until a report has carried it, and keeps its last value when a report leaves
+ * it out.
+ */
+export interface ClaudeReport {
+  /** The Model, by Claude Code's display name, such as "Opus 5.5". */
+  model: string | null;
+  /** Context used: the share of the context window, as Claude Code reported it, 0 to 100. */
+  contextUsed: number | null;
+  /** The tokens in the context window that Context used counts. */
+  tokensUsed: number | null;
+  /** The size of the context window, in tokens. */
+  contextWindow: number | null;
 }
 
 /**

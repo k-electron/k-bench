@@ -6,12 +6,16 @@ import {
   statSync,
   unlinkSync,
 } from "node:fs";
-import { join } from "node:path";
-import { readUsageLimits } from "./claude.ts";
+import { basename, join } from "node:path";
+import { readClaudeReport, readUsageLimits } from "./claude.ts";
 import type { Store } from "./store.ts";
 
-/** The folder of an instance's data folder that Claude Sessions leave readings in. */
-export function usageReadingsDir(dataDir: string): string {
+/**
+ * The folder of an instance's data folder that Claude Sessions leave status line readings in.
+ * Named for the Usage limits, which it held first; renaming it would lose a reading left
+ * while k-bench was down across an upgrade.
+ */
+export function statusLineReadingsDir(dataDir: string): string {
   return join(dataDir, "usage-readings");
 }
 
@@ -25,15 +29,16 @@ const CLAIMED = ".claimed-";
 const ABANDONED_MS = 60_000;
 
 /**
- * Takes the Usage limits readings Claude Sessions' status lines leave in the readings folder
- * (see the wrapper in claude.ts) into the store. Each reading is a file holding a whole
- * status line input, named after its pane, so a pane's newer reading replaces one not taken
- * yet; its time is when it was written, so readings left while k-bench was down still count
- * from when Claude Code sent them. Files starting with "." other than claimed ones are still
- * being written, and are left alone until they are a minute old, when they are removed as
- * abandoned.
+ * Takes the readings Claude Sessions' status lines leave in the readings folder (see the
+ * wrapper in claude.ts) into the store: each one's Model and Context used for the Claude
+ * Session whose pane left it, and the owner's Usage limits when it carries them. Each
+ * reading is a file holding a whole status line input, named after its tmux pane, so a
+ * pane's newer reading replaces one not taken yet; its time is when it was written, so
+ * readings left while k-bench was down still count from when Claude Code sent them. Files
+ * starting with "." other than claimed ones are still being written, and are left alone
+ * until they are a minute old, when they are removed as abandoned.
  */
-export class UsageReadings {
+export class StatusLineReadings {
   private readonly dir: string;
   private readonly store: Store;
 
@@ -44,10 +49,12 @@ export class UsageReadings {
   }
 
   /**
-   * Records every waiting reading, oldest first, and removes it. A window a reading leaves
-   * out, or reports malformed, keeps its last value. Returns whether anything was taken.
+   * Records every waiting reading, oldest first, and removes it. `sessions` maps each live
+   * tmux pane's id (such as `%3`) to the Session it belongs to; a reading from a pane not in
+   * it still counts for the Usage limits. A field or window a reading leaves out, or reports
+   * malformed, keeps its last value. Returns whether anything was taken.
    */
-  take(): boolean {
+  take(sessions: ReadonlyMap<string, string>): boolean {
     const claimed: string[] = [];
     for (const name of readdirSync(this.dir)) {
       if (name.startsWith(CLAIMED)) {
@@ -69,10 +76,17 @@ export class UsageReadings {
     const readings = claimed
       .map((path) => {
         try {
-          const receivedAt = statSync(path).mtimeMs;
+          const receivedAt = Math.round(statSync(path).mtimeMs);
           const input = readFileSync(path, "utf8");
           unlinkSync(path);
-          return { receivedAt: Math.round(receivedAt), limits: readUsageLimits(input) };
+          // Named `<pane id without its %>.json` by the wrapper.
+          const pane = `%${basename(path, ".json").slice(CLAIMED.length)}`;
+          return {
+            receivedAt,
+            sessionId: sessions.get(pane),
+            limits: readUsageLimits(input),
+            report: readClaudeReport(input),
+          };
         } catch {
           return undefined;
         }
@@ -80,11 +94,13 @@ export class UsageReadings {
       .filter((reading) => reading !== undefined)
       .sort((a, b) => a.receivedAt - b.receivedAt);
     this.store.transaction(() => {
-      for (const { receivedAt, limits } of readings) {
+      for (const { receivedAt, sessionId, limits, report } of readings) {
         if (limits.fiveHour)
           this.store.setUsageLimit("fiveHour", { ...limits.fiveHour, receivedAt });
         if (limits.weekly)
           this.store.setUsageLimit("weekly", { ...limits.weekly, receivedAt });
+        if (sessionId !== undefined && report)
+          this.store.setClaudeReport(sessionId, report, receivedAt);
       }
     });
     return readings.length > 0;

@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { type LaunchOptions, ROLE_LAUNCH_OPTIONS } from "../shared/launch-options.ts";
 import type {
+  ClaudeReport,
   RightPaneState,
   SessionKind,
   SessionRole,
@@ -105,6 +106,19 @@ const MIGRATIONS: Array<string | ((db: DatabaseSync) => void)> = [
     used_percentage REAL NOT NULL,
     resets_at       INTEGER NOT NULL,
     received_at     INTEGER NOT NULL
+  );
+  `,
+  // Each Claude Session's last report from Claude Code's status line: its Model, Context
+  // used, tokens used and context window size, each null until a report carries it, and when
+  // the newest report came (milliseconds). Dropped with its Session.
+  `
+  CREATE TABLE claude_reports (
+    session_id     TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
+    model          TEXT,
+    context_used   REAL,
+    tokens_used    INTEGER,
+    context_window INTEGER,
+    received_at    INTEGER NOT NULL
   );
   `,
 ];
@@ -419,6 +433,56 @@ export class Store {
          WHERE excluded.received_at >= usage_limits.received_at`,
       )
       .run(limit, reading.usedPercentage, reading.resetsAt, reading.receivedAt);
+  }
+
+  /** Every Claude Session's last report, by Session id; a Session with none is left out. */
+  getClaudeReports(): Map<string, ClaudeReport> {
+    const rows = this.db
+      .prepare(
+        `SELECT session_id AS sessionId, model, context_used AS contextUsed,
+                tokens_used AS tokensUsed, context_window AS contextWindow
+         FROM claude_reports`,
+      )
+      .all() as unknown as Array<ClaudeReport & { sessionId: string }>;
+    return new Map(
+      rows.map(({ sessionId, model, contextUsed, tokensUsed, contextWindow }) => [
+        sessionId,
+        { model, contextUsed, tokensUsed, contextWindow },
+      ]),
+    );
+  }
+
+  /**
+   * Records a Claude Session's report over its last: a field the report leaves out keeps its
+   * last value, and a report received before the last is ignored. A Session that is gone, or
+   * is a shell, is left alone.
+   */
+  setClaudeReport(
+    sessionId: string,
+    report: Partial<ClaudeReport>,
+    receivedAt: number,
+  ): void {
+    this.db
+      .prepare(
+        `INSERT INTO claude_reports
+           (session_id, model, context_used, tokens_used, context_window, received_at)
+         SELECT id, ?, ?, ?, ?, ? FROM sessions WHERE id = ? AND kind = 'claude'
+         ON CONFLICT (session_id) DO UPDATE SET
+           model = COALESCE(excluded.model, claude_reports.model),
+           context_used = COALESCE(excluded.context_used, claude_reports.context_used),
+           tokens_used = COALESCE(excluded.tokens_used, claude_reports.tokens_used),
+           context_window = COALESCE(excluded.context_window, claude_reports.context_window),
+           received_at = excluded.received_at
+         WHERE excluded.received_at >= claude_reports.received_at`,
+      )
+      .run(
+        report.model ?? null,
+        report.contextUsed ?? null,
+        report.tokensUsed ?? null,
+        report.contextWindow ?? null,
+        receivedAt,
+        sessionId,
+      );
   }
 
   /**

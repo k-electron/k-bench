@@ -16,6 +16,7 @@ import { sessionsByRole } from "../../../src/shared/session-roles.ts";
 import type { SessionState, WorkspaceState } from "../../../src/shared/state-protocol.ts";
 import type { PhoneView as View } from "../phoneView";
 import type { HintMarker } from "../workspaces";
+import { ContextUsedMeter, ModelName } from "./ContextUsedMeter";
 import { SessionIcon } from "./SessionIcon";
 import { SessionMarker } from "./SessionMarker";
 import { MARKER_SAYS, StatusDot } from "./StatusDot";
@@ -72,7 +73,9 @@ export function PhoneMenuButton({ view, onOpen }: { view: View; onOpen: () => vo
  * The phone's title beside the Menu button, a breadcrumb `Workspace › Session ⌄`. When space
  * runs short the Workspace's name is cut off first, and the Session's name keeps its width. A
  * dot on the Workspace's name says another of its Sessions has a Bell. Tapping it opens the
- * Sessions sheet. The Session's marker follows it, outside the button.
+ * Sessions sheet. A Claude Session's Model and Context used, then its marker, follow it,
+ * outside the button: a button's content is no more than its label to assistive tech, which
+ * would lose the meter, and they have no tap action of their own.
  *
  * The breadcrumb is hand-built from spans styled like shadcn's `Breadcrumb`: that one is a
  * `nav` of list items with a `role="link"` page, none of which may sit inside a button.
@@ -119,7 +122,13 @@ export function PhoneTitle({ view }: { view: View }) {
             />
           </button>
         </SheetTrigger>
-        {session && <SessionMarker session={session} />}
+        {session && (
+          <>
+            <ModelName session={session} />
+            <ContextUsedMeter session={session} variant="bar" tooltip={false} />
+            <SessionMarker session={session} />
+          </>
+        )}
       </h1>
       <SheetContent
         side="bottom"

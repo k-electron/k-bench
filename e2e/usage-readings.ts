@@ -25,3 +25,24 @@ export function usageReading(limits: {
     },
   });
 }
+
+/**
+ * A short status line input carrying a Claude Session's Model and context window, and no
+ * Usage limits, for the fake Claude Code's `statusline` command.
+ */
+export function claudeReport(report: {
+  model: string;
+  /** Context used, 0 to 100. */
+  used: number;
+  tokens: number;
+  window: number;
+}): string {
+  return JSON.stringify({
+    model: { display_name: report.model },
+    context_window: {
+      used_percentage: report.used,
+      total_input_tokens: report.tokens,
+      context_window_size: report.window,
+    },
+  });
+}

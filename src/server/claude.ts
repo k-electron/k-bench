@@ -1,8 +1,8 @@
 /**
  * Launching Claude Code for a Claude Session (ADR-0005). k-bench starts it through its
  * documented command-line flags and learns which conversation it is on, and whether it is
- * Working, Waiting or Idle, through silent hooks, and the owner's Usage limits through its
- * status line, so everything k-bench knows about Claude Code is in this file: the flags it
+ * Working, Waiting or Idle, through silent hooks, and its Model, Context used and the owner's
+ * Usage limits through its status line, so everything k-bench knows about Claude Code is in this file: the flags it
  * passes, the hooks, the status line wrapper, and the launcher script that runs it.
  */
 
@@ -13,7 +13,7 @@ import {
   LAUNCH_CHOICES,
   type LaunchOptions,
 } from "../shared/launch-options.ts";
-import type { SessionActivity } from "../shared/state-protocol.ts";
+import type { ClaudeReport, SessionActivity } from "../shared/state-protocol.ts";
 
 /**
  * Reads Launch options from a request. A field left out is Default; a value that is not one
@@ -211,15 +211,15 @@ function launchHooks(): Record<string, HookGroups> {
 export interface StatusLineSetup {
   /** The folder of the owner's user-level Claude Code settings (`claudeUserSettingsDir`). */
   userSettingsDir: string;
-  /** The folder the wrapper leaves each reading in, for k-bench to take (`UsageReadings`). */
+  /** The folder the wrapper leaves each reading in, for k-bench to take (`StatusLineReadings`). */
   readingsDir: string;
 }
 
 /**
  * The tmux `wait-for` channel the status line wrapper signals once it has left a reading in
- * the readings folder (see `TmuxDriver.watchUsageLimits`).
+ * the readings folder (see `TmuxDriver.watchReadings`).
  */
-export const USAGE_CHANNEL = "kb-usage-changed";
+export const READINGS_CHANNEL = "kb-usage-changed";
 
 /** The owner's own status line, from their Claude Code settings. */
 interface OwnerStatusLine {
@@ -274,9 +274,10 @@ function shellWord(text: string): string {
 
 /**
  * The status line command every launch sets, which Claude Code runs with its status line
- * input (a JSON object) on stdin. When the input carries `rate_limits`, it leaves the input
- * for k-bench in the readings folder, one file per pane named after it (written beside, then
- * moved in, so k-bench never reads half of one), and signals the channel. Then it runs the
+ * input (a JSON object) on stdin. It leaves every input for k-bench in the readings folder,
+ * one file per pane named after it (written beside, then moved in, so k-bench never reads
+ * half of one), and signals the channel: each carries the Session's Model and Context used,
+ * and some the Usage limits too. Then it runs the
  * owner's own status line on the same input, so it prints exactly what that prints and exits
  * with its status; with no owner status line it prints nothing.
  *
@@ -289,11 +290,11 @@ function shellWord(text: string): string {
 function statusLineCommand(owner: string | undefined, readingsDir: string): string {
   return [
     `input=$(cat; printf x); input=\${input%x};`,
-    `case $input in *'"rate_limits"'*) {`,
+    "{",
     `dir=${shellWord(readingsDir)}; pane=\${TMUX_PANE#%}; tmp="$dir/.$$.tmp";`,
     `printf '%s' "$input" >"$tmp" && mv -f "$tmp" "$dir/\${pane:-$$}.json" &&`,
-    `tmux wait-for -S ${USAGE_CHANNEL} || rm -f "$tmp";`,
-    "} >/dev/null 2>&1;; esac;",
+    `tmux wait-for -S ${READINGS_CHANNEL} || rm -f "$tmp";`,
+    "} >/dev/null 2>&1;",
     owner === undefined ? "exit 0" : `printf '%s' "$input" | sh -c ${shellWord(owner)}`,
   ].join(" ");
 }
@@ -301,7 +302,7 @@ function statusLineCommand(owner: string | undefined, readingsDir: string): stri
 /**
  * The `statusLine` every launch sets: the wrapper above around the owner's own status line,
  * with its `padding` and `refreshInterval`. Undefined when the owner's settings can't be
- * read, so their status line, whatever it is, stays in charge and only the Usage limits stop.
+ * read, so their status line, whatever it is, stays in charge and only the readings stop.
  */
 function launchStatusLine(folder: string, setup: StatusLineSetup): object | undefined {
   const owner = ownerStatusLine(folder, setup.userSettingsDir);
@@ -350,6 +351,40 @@ export function readUsageLimits(input: string): {
   const fiveHour = window("five_hour");
   const weekly = window("seven_day");
   return { ...(fiveHour && { fiveHour }), ...(weekly && { weekly }) };
+}
+
+/**
+ * The Model and Context used a status line input reports: `model.display_name`, and from
+ * `context_window` its `used_percentage`, `total_input_tokens` (the tokens `used_percentage`
+ * counts) and `context_window_size`. Claude Code sends `used_percentage` as null early in a
+ * conversation. A field missing, null or malformed is left out, so it keeps its last value;
+ * undefined when the input carries none of them, or isn't JSON (ADR-0005).
+ */
+export function readClaudeReport(input: string): Partial<ClaudeReport> | undefined {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(input);
+  } catch {
+    return undefined;
+  }
+  const model = field(field(parsed, "model"), "display_name");
+  const context = field(parsed, "context_window");
+  const number = (name: string, valid: (value: number) => boolean) => {
+    const value = field(context, name);
+    return typeof value === "number" && Number.isFinite(value) && valid(value)
+      ? value
+      : undefined;
+  };
+  const report: Partial<ClaudeReport> = {
+    ...(typeof model === "string" && model.trim() !== "" && { model: model.trim() }),
+  };
+  const contextUsed = number("used_percentage", (value) => value >= 0);
+  const tokensUsed = number("total_input_tokens", (value) => value >= 0);
+  const contextWindow = number("context_window_size", (value) => value > 0);
+  if (contextUsed !== undefined) report.contextUsed = contextUsed;
+  if (tokensUsed !== undefined) report.tokensUsed = Math.round(tokensUsed);
+  if (contextWindow !== undefined) report.contextWindow = Math.round(contextWindow);
+  return Object.keys(report).length > 0 ? report : undefined;
 }
 
 /** `value[name]` when `value` is a JSON object, else undefined. */

@@ -200,6 +200,21 @@ export class AppPage {
       .getByRole("link");
   }
 
+  /**
+   * A Session's Context used meter in the top bar: after the Session's name on a desktop or
+   * tablet ("top bar"), or in the phone's title ("title"). Present only for a Claude Session
+   * that has reported.
+   */
+  contextUsed(where: "top bar" | "title"): Locator {
+    const scope =
+      where === "title"
+        ? this.phoneTitle
+        : this.page
+            .getByRole("main")
+            .getByRole("navigation", { name: "breadcrumb", exact: true });
+    return scope.getByRole("meter", { name: "Context used", exact: true });
+  }
+
   /** Opens a Workspace by clicking its name in the sidebar. */
   async openWorkspace(name: string): Promise<void> {
     await this.workspace(name).getByRole("button", { name, exact: true }).click();

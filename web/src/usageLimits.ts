@@ -130,7 +130,7 @@ function paceWords(delta: number): string {
 }
 
 /** Rounds to a whole number as Python's `round` does, as the owner's status line rounds: halves to even. */
-function roundHalfEven(value: number): number {
+export function roundHalfEven(value: number): number {
   const floor = Math.floor(value);
   const fraction = value - floor;
   if (fraction < 0.5) return floor;
