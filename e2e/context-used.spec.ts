@@ -71,3 +71,42 @@ test("the top bar's Context used turns from a bar into a ring when the window na
   await page.setViewportSize({ width: 1280, height: 800 });
   await expect(meter).toHaveText("61%");
 });
+
+test("the expanded sidebar shows a ring without a number on each reporting Claude Session's row, with the detail in its tooltip, and none when collapsed", async ({
+  app,
+  kbench,
+  page,
+}) => {
+  await app.createWorkspace(kbench.instance.makeFolder("project"));
+  await app.workspace("project").getByRole("button", { name: "project" }).click();
+  await expect(app.marker("sidebar", "Prime", "idle")).toBeVisible();
+  await app.createSessions("project", 1);
+
+  kbench.tellClaude(
+    "Prime",
+    `statusline ${claudeReport({ model: "Opus 5.5", used: 41.6, tokens: 84_000, window: 200_000 })}`,
+  );
+
+  const ring = app.sessionContextUsed("Prime");
+  await expect(ring).toHaveAttribute("aria-valuenow", "42");
+  await expect(ring).toHaveAttribute("aria-valuetext", "42% used, Opus 5.5");
+  // The row is too short to read a number in its ring; the tooltip gives it instead.
+  await expect(ring).not.toHaveText(/\d/);
+  await ring.hover();
+  await expect(page.getByRole("tooltip")).toHaveText("Opus 5.5 · 84k of 200k tokens");
+  // A Claude Session that hasn't reported yet, and a shell, show none.
+  await expect(app.sessionContextUsed("Worker")).toHaveCount(0);
+  await expect(app.sessionContextUsed("session 1")).toHaveCount(0);
+
+  kbench.tellClaude("Prime", "exit 0");
+  await expect(ring).toHaveAttribute("aria-valuetext", "42% used, Opus 5.5, Stopped");
+  // Its ⋯ menu still works beside the ring.
+  await app.sessionMenu("Prime", "Restart");
+  await expect(ring).toHaveAttribute("aria-valuetext", "42% used, Opus 5.5");
+
+  await app.collapseSidebar();
+  await expect(app.expandSidebarButton).toBeVisible();
+  await expect(
+    app.sidebar.getByRole("meter", { name: "Context used", exact: true }),
+  ).toHaveCount(0);
+});

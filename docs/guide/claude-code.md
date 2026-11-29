@@ -104,6 +104,8 @@ The top bar shows the Model of the Claude Session it names, the one Claude Code 
 
 The last figures are [kept on your Mac](using-k-bench.md#what-is-kept-where), so a reload, another Device or a restart of k-bench shows them at once, and they go when you delete the Session. A Stopped Claude Session keeps its last figures, greyed: restarting it resumes the same conversation, so they still hold. A figure Claude Code leaves out of a report keeps its last value until a report carries it again.
 
+Each Claude Session's row in the expanded sidebar, and in the Phone layout's drawer, shows its Context used as a ring too. In the sidebar the ring is too small for a number, so hover or focus it for the share, Model and tokens.
+
 ## Typing `claude` in an ordinary Session
 
 A **New shell** Session is a shell. If you type `claude` in it, k-bench doesn't notice: the Session gets no sparkle and no resume. After a logout or a restart you get a fresh shell, and bring the conversation back with Claude Code's own `/resume`. Use **New Claude…** when you want k-bench to launch and resume Claude Code for you.

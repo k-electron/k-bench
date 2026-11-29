@@ -10,11 +10,13 @@ import {
   TriangleAlertIcon,
 } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
+import { contextUsedView } from "@/contextUsed";
 import { cn } from "@/lib/utils";
 import { useActions } from "@/useAppState";
 import { workspaceMarker } from "@/workspaces";
 import { sessionsByRole } from "../../../src/shared/session-roles.ts";
 import type { SessionState, WorkspaceState } from "../../../src/shared/state-protocol.ts";
+import { ContextUsedMeter } from "./ContextUsedMeter";
 import type { WorkspaceEdit } from "./EditWorkspaceDialog";
 import { IconButton } from "./IconButton";
 import { LIFTED, Reorderable, type SortableRow, useSortableRow } from "./Reorderable";
@@ -215,9 +217,11 @@ function SortableSessionItem(props: Omit<ComponentProps<typeof SessionItem>, "dr
 }
 
 /**
- * One Session: its icon and name, a "stopped" badge when it is, its marker, and a ⋯ menu.
- * The Prime and Worker can't be renamed or deleted, so theirs appears only when Stopped, to
- * restart.
+ * One Session: its icon and name, a "stopped" badge when it is, its Context used ring, its
+ * marker, and a ⋯ menu. The Prime and Worker can't be renamed or deleted, so theirs appears
+ * only when Stopped, to restart. The ring sits beside the button, never in it, so it is read
+ * on its own; in the sidebar its row is too short for a number, so its tooltip gives it, and in
+ * the drawer it shows the number and a tap on it falls through to the row.
  */
 function SessionItem({
   session,
@@ -240,6 +244,11 @@ function SessionItem({
   const stopped = session.status === "stopped";
   const fixed = session.role !== null;
   const hasMenu = !fixed || stopped;
+  const drawer = mode === "drawer";
+  // Room on the right for what sits over the button there, 4px apart: the ⋯ (24px), the
+  // marker (14px) and the ring (16px, or 28px in the drawer).
+  const ring = contextUsedView(session) === null ? 0 : drawer ? 32 : 20;
+  const rightPadding = (hasMenu ? 48 : 28) + ring;
   return (
     <SidebarMenuSubItem
       {...drag?.row}
@@ -248,10 +257,10 @@ function SessionItem({
       <SidebarMenuSubButton
         asChild
         isActive={isShown}
+        style={{ paddingRight: rightPadding }}
         className={cn(
           "w-full",
-          mode === "drawer" ? "h-9" : "h-7",
-          hasMenu ? "pr-12" : "pr-7",
+          drawer ? "h-9" : "h-7",
           stopped && "text-muted-foreground",
           "data-[active=true]:shadow-[inset_2px_0_0_var(--primary)]",
         )}
@@ -286,6 +295,23 @@ function SessionItem({
         </button>
       </SidebarMenuSubButton>
       <span className="pointer-events-none absolute top-1/2 right-1 flex -translate-y-1/2 items-center gap-1">
+        {drawer ? (
+          <ContextUsedMeter
+            session={session}
+            variant="ring"
+            tooltip={false}
+            ringClassName="size-7"
+          />
+        ) : (
+          <ContextUsedMeter
+            session={session}
+            variant="ring"
+            tooltip
+            showNumber={false}
+            ringClassName="size-4"
+            className="pointer-events-auto"
+          />
+        )}
         <SessionMarker session={session} />
         {hasMenu && (
           <DropdownMenu>
