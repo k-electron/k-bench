@@ -3,6 +3,7 @@ import { UnicodeGraphemesAddon } from "@xterm/addon-unicode-graphemes";
 import { type IDisposable, type IEvent, Terminal } from "@xterm/xterm";
 import { useEffect, useRef, useState } from "react";
 import type { SessionKind } from "../../../src/shared/state-protocol.ts";
+import { clicksOpenLinks } from "../links";
 import { type MirroredField, mirrorTypedLine } from "../mirroredField";
 import { useSmartTypingChoice, useSmartTypingOffered } from "../smartTyping";
 import { createTerminalConnection } from "../terminalConnection";
@@ -232,6 +233,7 @@ export function TerminalView({
         return true;
       });
       const stopShiftDrag = shiftDragSelects(element);
+      const links = clicksOpenLinks(terminal, element);
       // Sent as typed, so an armed Ctrl applies; like any key that isn't text, it ends the
       // line Smart typing mirrors.
       const stopShiftEnter = shiftEnterStartsNewLine(element, () => {
@@ -277,6 +279,7 @@ export function TerminalView({
         resized.dispose();
         clipboard.dispose();
         stopShiftDrag();
+        links.dispose();
         stopShiftEnter();
         stopTouchScroll();
         reports.dispose();

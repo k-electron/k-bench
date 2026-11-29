@@ -96,3 +96,11 @@
     pointer-events: none;
   }
 }
+
+/*
+ * xterm.js shows the pointer cursor over every terminal hyperlink. A Link opens only on a
+ * Cmd-click (Ctrl-click off a Mac), so the pointer waits for that modifier (`web/src/links.ts`).
+ */
+:not(.link-modifier-held) > .xterm .xterm-cursor-pointer {
+  cursor: inherit;
+}
