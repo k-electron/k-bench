@@ -223,6 +223,14 @@ export class AppPage {
     return scope.getByRole("meter", { name: "Context used", exact: true });
   }
 
+  /**
+   * On a desktop or tablet: the Context used ring in a Pane's header, for the Session that Pane
+   * shows. Found inside the Pane, apart from the top bar's meter of the same name.
+   */
+  paneContextUsed(side: "left" | "right"): Locator {
+    return this.pane(side).getByRole("meter", { name: "Context used", exact: true });
+  }
+
   /** Opens a Workspace by clicking its name in the sidebar. */
   async openWorkspace(name: string): Promise<void> {
     await this.workspace(name).getByRole("button", { name, exact: true }).click();
