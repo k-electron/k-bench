@@ -71,3 +71,55 @@ test("the top bar's Context used turns from a bar into a ring when the window na
   await page.setViewportSize({ width: 1280, height: 800 });
   await expect(meter).toHaveText("61%");
 });
+
+test("each Pane header shows a Context used ring for the Session its Pane shows, following the right Pane's Tab, and none on a Rail", async ({
+  app,
+  kbench,
+  page,
+}) => {
+  await app.createWorkspace(kbench.instance.makeFolder("project"));
+  await app.workspace("project").getByRole("button", { name: "project" }).click();
+  await expect(app.marker("sidebar", "Prime", "idle")).toBeVisible();
+  await expect(app.marker("sidebar", "Worker", "idle")).toBeVisible();
+  await expect(app.terminalIn("right", "Worker")).toBeVisible();
+  kbench.tellClaude(
+    "Prime",
+    `statusline ${claudeReport({ model: "Opus 5.5", used: 41.6, tokens: 84_000, window: 200_000 })}`,
+  );
+  kbench.tellClaude(
+    "Worker",
+    `statusline ${claudeReport({ model: "Sonnet 5.5", used: 12.4, tokens: 24_800, window: 200_000 })}`,
+  );
+
+  // A ring with the bare number inside, for each Pane's own Session.
+  await expect(app.paneContextUsed("left")).toHaveText("42");
+  await expect(app.paneContextUsed("left")).toHaveAttribute(
+    "aria-valuetext",
+    "42% used, Opus 5.5",
+  );
+  await expect(app.paneContextUsed("right")).toHaveText("12");
+  await expect(app.paneContextUsed("right")).toHaveAttribute(
+    "aria-valuetext",
+    "12% used, Sonnet 5.5",
+  );
+  // No Model text in a Pane header: the tooltip carries it, with the tokens.
+  await expect(app.pane("left").getByText("Opus 5.5", { exact: true })).toHaveCount(0);
+  await expect(app.pane("right").getByText("Sonnet 5.5", { exact: true })).toHaveCount(0);
+  await app.paneContextUsed("right").focus();
+  await expect(page.getByRole("tooltip")).toHaveText("Sonnet 5.5 · 25k of 200k tokens");
+
+  // A shell in the right Pane shows none; back on the Worker's Tab, the Worker's ring returns.
+  await app.createSession("project");
+  await expect(app.terminalIn("right", "session 1")).toBeVisible();
+  await expect(app.paneContextUsed("right")).toHaveCount(0);
+  await expect(app.paneContextUsed("left")).toHaveText("42");
+  await app.rightTab("Worker").click();
+  await expect(app.terminalIn("right", "Worker")).toBeVisible();
+  await expect(app.paneContextUsed("right")).toHaveText("12");
+
+  // A shut Pane's Rail has no ring.
+  await app.shutPane("left");
+  await expect(app.rail("left", "Prime")).toBeVisible();
+  await expect(app.paneContextUsed("left")).toHaveCount(0);
+  await expect(app.paneContextUsed("right")).toHaveText("12");
+});
