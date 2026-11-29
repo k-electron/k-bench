@@ -53,7 +53,7 @@ A Session of a Workspace that is neither its Prime nor its Worker: a shell or a 
 _Avoid_: extra session, side session
 
 **Launch options**:
-The model, effort, advisor and Focus view a Claude Session starts with. They are fixed for the Claude Session's life.
+The model, effort, advisor and Focus view a Claude Session starts with. They are fixed for the Claude Session's life: switching model inside Claude Code changes its **Model**, not its Launch options.
 _Avoid_: settings, config, flags
 
 **Stopped**:
@@ -83,6 +83,14 @@ _Avoid_: done, finished, inactive, ready
 **Claude conversation**:
 A Claude Code conversation. A Claude Session runs one at a time and knows it by its conversation ID. One started by hand in an ordinary Session is invisible to k-bench.
 _Avoid_: session, Claude session id (use conversation ID)
+
+**Model**:
+The Claude model a Claude Session's Claude Code is using now. It starts as the model in its **Launch options**, and changes when the owner switches model inside Claude Code. k-bench knows it only once Claude Code has reported it.
+_Avoid_: launch model
+
+**Context used**:
+How full a **Claude conversation**'s context window is, as a share. It belongs to the conversation, not the Session: starting a new conversation in a Claude Session empties it, and a restart that resumes the conversation keeps it.
+_Avoid_: tokens, context window, context left
 
 **Usage limits**:
 How much of the owner's Claude plan is used, as a share of each of two windows: the **5-hour limit** and the **Weekly limit**. They belong to the owner, not to any **Session**, and k-bench learns them only from its **Claude Sessions**.
