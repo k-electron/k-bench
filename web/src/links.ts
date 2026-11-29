@@ -1,19 +1,16 @@
 import type { IBufferRange, ILinkProvider, Terminal } from "@xterm/xterm";
 
-/**
- * Links: web addresses in a Session's output that open in a new browser tab. This is the one
- * place that decides what a Link is, how it opens, and which click opens it.
- */
+/** Links: web addresses in a Session's output that open in a new browser tab. */
 
 const ON_A_MAC = /Mac/.test(navigator.platform);
 
 /** Whether `event` holds the modifier that opens a Link: Cmd on a Mac, Ctrl elsewhere. */
-export function holdsLinkModifier(event: MouseEvent | KeyboardEvent): boolean {
+function holdsLinkModifier(event: MouseEvent | KeyboardEvent): boolean {
   return ON_A_MAC ? event.metaKey : event.ctrlKey;
 }
 
-/** Whether `address` can be a Link: only http and https make sense away from the Host. */
-export function isLinkAddress(address: string): boolean {
+/** Whether `address` can be a Link, as `GLOSSARY.md` defines one. */
+function isLinkAddress(address: string): boolean {
   try {
     const { protocol } = new URL(address);
     return protocol === "http:" || protocol === "https:";
@@ -26,17 +23,17 @@ export function isLinkAddress(address: string): boolean {
  * Opens `address` in a new browser tab, with no confirm box and no handle back to k-bench
  * for the new page. Does nothing for an address that can't be a Link.
  */
-export function openLink(address: string): void {
+function openLink(address: string): void {
   if (isLinkAddress(address)) window.open(address, "_blank", "noopener");
 }
 
-/** Where a Link under the pointer is drawn, and its address. */
-interface HoveredLink {
+/** A Link's address, and where it is drawn (1-based cells, end inclusive). */
+interface DrawnLink {
   address: string;
   range: IBufferRange;
 }
 
-function sameLink(a: HoveredLink, b: HoveredLink): boolean {
+function sameLink(a: DrawnLink, b: DrawnLink): boolean {
   return (
     a.address === b.address &&
     a.range.start.x === b.range.start.x &&
@@ -48,10 +45,10 @@ function sameLink(a: HoveredLink, b: HoveredLink): boolean {
 
 /** What a link provider tells `clicksOpenLinks` as the pointer moves over its links. */
 export interface LinkHover {
-  /** The pointer is over the Link to `address` drawn at `range`. */
-  hover(address: string, range: IBufferRange): void;
-  /** The pointer has left that Link. */
-  leave(address: string, range: IBufferRange): void;
+  /** The pointer is over `link`. */
+  hover(link: DrawnLink): void;
+  /** The pointer has left `link`. */
+  leave(link: DrawnLink): void;
 }
 
 /**
@@ -60,10 +57,9 @@ export interface LinkHover {
  * hyperlinks (OSC 8) report their hover here themselves; another link provider passes its
  * links' hover and leave to the returned `LinkHover`.
  *
- * xterm.js reports a click to tmux on mousedown, before its own link handling sees the
- * mouseup, and a Cmd-click is no exception. So the opening click is caught on its way down
- * to the terminal and never reaches it: no mouse report, no focus, no selection. xterm.js's
- * own activation is left to do nothing.
+ * The opening click is caught on its way down to the terminal and never reaches it: no
+ * mouse report, no focus, no selection (why: `links.ts` in `docs/internals/layout.md`).
+ * xterm.js's own activation is left to do nothing.
  *
  * The pointer cursor shows over a Link only while the modifier is held (see `index.css`).
  * Returns the `LinkHover` and a function that stops it all.
@@ -72,19 +68,19 @@ export function clicksOpenLinks(
   terminal: Terminal,
   element: HTMLElement,
 ): LinkHover & { dispose(): void } {
-  let hovered: HoveredLink | undefined;
-  let pressed: HoveredLink | undefined;
+  let hovered: DrawnLink | undefined;
+  let pressed: DrawnLink | undefined;
 
-  const hover = (address: string, range: IBufferRange) => {
-    hovered = { address, range };
+  const hover = (link: DrawnLink) => {
+    hovered = link;
   };
-  const leave = (address: string, range: IBufferRange) => {
-    if (hovered && sameLink(hovered, { address, range })) hovered = undefined;
+  const leave = (link: DrawnLink) => {
+    if (hovered && sameLink(hovered, link)) hovered = undefined;
   };
   terminal.options.linkHandler = {
     activate: () => {},
-    hover: (_event, address, range) => hover(address, range),
-    leave: (_event, address, range) => leave(address, range),
+    hover: (_event, address, range) => hover({ address, range }),
+    leave: (_event, address, range) => leave({ address, range }),
   };
 
   const swallow = (event: MouseEvent) => {
@@ -182,13 +178,17 @@ function linkProviders(terminal: Terminal): ILinkProvider[] {
  * be heard: a tap is claimed or let through while the finger's lift is still being handled.
  */
 function linkAt(terminal: Terminal, cell: BufferCell): string | undefined {
-  const at = (position: BufferCell) => position.y * terminal.cols + position.x;
+  const offset = (position: BufferCell) => position.y * terminal.cols + position.x;
   for (const provider of linkProviders(terminal)) {
     let found: string | undefined;
     provider.provideLinks(cell.y, (links) => {
       for (const link of links ?? []) {
         const { start, end } = link.range;
-        if (found === undefined && at(start) <= at(cell) && at(cell) <= at(end)) {
+        if (
+          found === undefined &&
+          offset(start) <= offset(cell) &&
+          offset(cell) <= offset(end)
+        ) {
           found = link.text;
         }
         link.dispose?.();
@@ -226,18 +226,12 @@ export function tapOpensLink(
  */
 const PLAIN_TEXT_ADDRESS = /https?:\/\/[^\s"'!*(){}|\\^<>`]*[^\s"':,.!?{}|\\^~[\]`()<>]/g;
 
-/** A Link found in the terminal, with where it is drawn (1-based cells, end inclusive). */
-export interface FoundLink {
-  address: string;
-  range: IBufferRange;
-}
-
 /**
  * The plain-text Links on row `y` (1-based, in buffer lines) of `terminal`. An address whose
- * run of text reaches the last column is left out: it has probably wrapped, and since tmux
- * redraws the screen itself, xterm.js can't rejoin the rows, so it would open cut off.
+ * run of text reaches the last column is left out (why: `links.ts` in
+ * `docs/internals/layout.md`).
  */
-export function plainTextLinksOn(terminal: Terminal, y: number): FoundLink[] {
+function plainTextLinksOn(terminal: Terminal, y: number): DrawnLink[] {
   const line = terminal.buffer.active.getLine(y - 1);
   if (!line) return [];
 
@@ -256,7 +250,7 @@ export function plainTextLinksOn(terminal: Terminal, y: number): FoundLink[] {
       cellsOf.push({ first: x + 1, last: x + width });
   }
 
-  const links: FoundLink[] = [];
+  const links: DrawnLink[] = [];
   for (const match of text.matchAll(PLAIN_TEXT_ADDRESS)) {
     const address = match[0];
     const start = cellsOf[match.index];
@@ -275,22 +269,22 @@ export function plainTextLinksOn(terminal: Terminal, y: number): FoundLink[] {
 
 /**
  * Makes plain-text web addresses in `terminal` Links too, reporting the pointer over them to
- * `links`, the `LinkHover` from `clicksOpenLinks`, which opens them. The terminal's own
+ * `linkHover`, from `clicksOpenLinks`, which opens them. The terminal's own
  * hyperlinks win wherever both find a Link. Returns a function that stops it.
  */
-export function plainTextLinks(terminal: Terminal, links: LinkHover): () => void {
+export function plainTextLinks(terminal: Terminal, linkHover: LinkHover): () => void {
   const provider = terminal.registerLinkProvider({
     provideLinks: (y, callback) => {
       const found = plainTextLinksOn(terminal, y);
       callback(
         found.length === 0
           ? undefined
-          : found.map(({ address, range }) => ({
-              text: address,
-              range,
+          : found.map((link) => ({
+              text: link.address,
+              range: link.range,
               activate: () => {},
-              hover: () => links.hover(address, range),
-              leave: () => links.leave(address, range),
+              hover: () => linkHover.hover(link),
+              leave: () => linkHover.leave(link),
             })),
       );
     },
