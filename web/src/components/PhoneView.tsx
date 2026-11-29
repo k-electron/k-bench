@@ -16,7 +16,7 @@ import { sessionsByRole } from "../../../src/shared/session-roles.ts";
 import type { SessionState, WorkspaceState } from "../../../src/shared/state-protocol.ts";
 import type { PhoneView as View } from "../phoneView";
 import type { HintMarker } from "../workspaces";
-import { ContextUsedMeter, ModelName } from "./ContextUsedMeter";
+import { TopBarContextUsed } from "./ContextUsedMeter";
 import { SessionIcon } from "./SessionIcon";
 import { SessionMarker } from "./SessionMarker";
 import { MARKER_SAYS, StatusDot } from "./StatusDot";
@@ -124,8 +124,7 @@ export function PhoneTitle({ view }: { view: View }) {
         </SheetTrigger>
         {session && (
           <>
-            <ModelName session={session} />
-            <ContextUsedMeter session={session} variant="bar" tooltip={false} />
+            <TopBarContextUsed session={session} tooltip={false} />
             <SessionMarker session={session} />
           </>
         )}

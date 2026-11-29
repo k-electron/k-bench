@@ -1,3 +1,4 @@
+import { TOP_BAR_CONTAINER } from "@/components/ContextUsedMeter";
 import { DesktopTitle } from "@/components/DesktopTitle";
 import { ExtraKeys } from "@/components/ExtraKeys";
 import { PhoneMenuButton, PhoneTitle, PhoneView } from "@/components/PhoneView";
@@ -88,7 +89,12 @@ function Shell() {
         )}
       >
         {!keyboardUp && (
-          <header className="flex h-11 shrink-0 items-center gap-1 border-b px-2">
+          <header
+            className={cn(
+              "flex h-11 shrink-0 items-center gap-1 border-b px-2",
+              TOP_BAR_CONTAINER,
+            )}
+          >
             {phone ? (
               <>
                 <PhoneMenuButton view={phoneView} onOpen={() => setOpenMobile(true)} />

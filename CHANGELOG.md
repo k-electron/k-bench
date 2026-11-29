@@ -9,7 +9,7 @@ Add notes under Unreleased as you change things. `pnpm release <version>` moves 
 ### Added
 
 - The bottom of the sidebar shows your Usage limits, the 5-hour limit and the Weekly limit, on every Device: rows when expanded and in the Phone layout's drawer, rings when collapsed, each with its share used, its Pace and the time to its reset. The readings come from k-bench's Claude Sessions, so use elsewhere shows after the next reply in one, and a limit whose reset time has passed is greyed until then.
-- The top bar shows a Claude Session's Model and its Context used, as a bar with its share, on every Device, once Claude Code has reported them. The bar turns amber from 25% and red from 50%, and a Stopped Session keeps its last figures, greyed.
+- The top bar shows a Claude Session's Model and its Context used on every Device once Claude Code has reported them: a bar with its share, or, when the top bar is narrow, a ring with the share in its centre. Context used turns amber from 25% and red from 50%, and a Stopped Session keeps its last figures, greyed.
 
 ## [0.7.0] - 2026-11-28
 
