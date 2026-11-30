@@ -108,7 +108,7 @@ Each Claude Session's row in the expanded sidebar, and in the Phone layout's dra
 
 ## Read a Claude Session's Transcript
 
-A Claude Session's Transcript shows its Claude conversation in a form made for reading, over its terminal. Open it from its Pane's label bar. Esc closes it while it has the keyboard, and an Esc you press in the terminal still goes to Claude Code.
+A Claude Session's Transcript shows its Claude conversation in a form made for reading, over its terminal. Open it from its Pane's label bar, or in the Phone layout from [the Extra keys](using-k-bench.md#the-phone-layout). Esc closes it while it has the keyboard, and an Esc you press in the terminal still goes to Claude Code.
 
 - **It is a snapshot.** It shows the conversation as it was when you opened it, starting from the latest turns. Close and reopen it to see newer ones. Claude Code writes its transcript a moment behind the screen, so one opened mid-turn can lag the terminal slightly.
 - **It shows only the conversation running now.** After a `/clear` or a `/resume`, it shows the new conversation, not the one before.
