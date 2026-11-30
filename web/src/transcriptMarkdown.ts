@@ -11,6 +11,8 @@ import { isLinkAddress } from "./links";
 const markdown = new MarkdownIt({ html: false, linkify: true });
 // Only addresses with their scheme: `notes/plan.md` would otherwise link to the `.md` domain.
 markdown.linkify.set({ fuzzyLink: false, fuzzyEmail: false, fuzzyIP: false });
+// An image would load its address as the Transcript opens, with no click: it stays a Link.
+markdown.disable("image");
 
 // Its own instance, so its hook touches nothing else that sanitises.
 const purify = createDOMPurify(window);
