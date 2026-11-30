@@ -130,6 +130,13 @@ const MIGRATIONS: Array<string | ((db: DatabaseSync) => void)> = [
   "ALTER TABLE sessions ADD COLUMN transcript_path TEXT",
 ];
 
+/**
+ * How far apart two readings of a Usage limit can say it resets and still be of the same
+ * window, in `setUsageLimit`. Far less than the 5-hour limit's window, so the next window,
+ * which starts no sooner than this one resets, is never taken for it.
+ */
+const SAME_WINDOW_MS = 3_600_000;
+
 /** In `setClaudeReport`'s upsert: the report names another conversation than the last did. */
 const NEW_CONVERSATION =
   "excluded.conversation_id IS NOT NULL AND claude_reports.conversation_id IS NOT NULL" +
@@ -436,21 +443,34 @@ export class Store {
   }
 
   /**
-   * Records a reading of one Usage limit in place of the last, unless the last was received
-   * later: the newest reading wins whatever order they are recorded in.
+   * Records a reading of one Usage limit in place of the last when it is of a later window,
+   * or of the same window and used as much or more. Not the newest received: every Claude
+   * Session's status line redraws on Claude Code's refresh interval with the Usage limits as
+   * they were at that Session's own last reply, so an idle Session keeps sending an old
+   * reading, and within a window the share used only grows. Two readings whose reset times
+   * are less than `SAME_WINDOW_MS` apart are of the same window; a later window resets a whole
+   * window after the last. Whatever order they are recorded in, the same reading wins.
    */
   setUsageLimit(limit: keyof UsageLimits, reading: UsageLimit): void {
     this.db
       .prepare(
         `INSERT INTO usage_limits (name, used_percentage, resets_at, received_at)
-         VALUES (?, ?, ?, ?)
+         VALUES (:name, :used, :resets, :received)
          ON CONFLICT (name) DO UPDATE SET
            used_percentage = excluded.used_percentage,
            resets_at = excluded.resets_at,
-           received_at = excluded.received_at
-         WHERE excluded.received_at >= usage_limits.received_at`,
+           received_at = max(excluded.received_at, usage_limits.received_at)
+         WHERE excluded.resets_at >= usage_limits.resets_at + :sameWindow
+            OR (abs(excluded.resets_at - usage_limits.resets_at) < :sameWindow
+                AND excluded.used_percentage >= usage_limits.used_percentage)`,
       )
-      .run(limit, reading.usedPercentage, reading.resetsAt, reading.receivedAt);
+      .run({
+        name: limit,
+        used: reading.usedPercentage,
+        resets: reading.resetsAt,
+        received: reading.receivedAt,
+        sameWindow: SAME_WINDOW_MS,
+      });
   }
 
   /** Every Claude Session's last report, by Session id; a Session with none is left out. */
