@@ -299,3 +299,47 @@ describe("A Claude Session's Model and Context used", () => {
     expect(stopped.report).toEqual(expected);
   });
 });
+
+describe("The owner's Usage limits", () => {
+  it("keep the most used of a window when an idle Claude Session redraws its status line with an older reading", async () => {
+    const { server, workspace } = await boot();
+    const active = await claudeTerminal(server, workspace.id);
+    const idle = await claudeTerminal(server, workspace.id);
+    const limits = (fiveHour: number, resetsAt = 1_900_000_000) => ({
+      five_hour: { used_percentage: fiveHour, resets_at: resetsAt },
+      seven_day: { used_percentage: 36, resets_at: 1_900_300_000 },
+    });
+    /** Runs a Session's status line and waits until k-bench has taken it. */
+    const redraw = async (
+      who: { session: { id: string }; terminal: Parameters<typeof runFakeStatusLine>[0] },
+      used: number,
+      rateLimits: object,
+    ) => {
+      await runFakeStatusLine(who.terminal, report({ used, rateLimits }));
+      return pollUntil(
+        async () => {
+          const now = await server.state();
+          return sessionIn(now, who.session.id)?.report?.contextUsed === used
+            ? now
+            : undefined;
+        },
+        { description: `the reading with Context used ${used}` },
+      );
+    };
+
+    await redraw(idle, 1, limits(2));
+    await redraw(active, 2, limits(40));
+    // Claude Code redraws an idle Session's status line on its refresh interval, with the
+    // Usage limits as they were at that Session's own last reply.
+    const afterIdle = await redraw(idle, 3, limits(2));
+    expect(afterIdle.usageLimits.fiveHour?.usedPercentage).toBe(40);
+
+    // And once the window has reset: the idle Session still has the last window's reading.
+    await redraw(active, 4, limits(1, 1_900_018_000));
+    const afterReset = await redraw(idle, 5, limits(2));
+    expect(afterReset.usageLimits.fiveHour).toMatchObject({
+      usedPercentage: 1,
+      resetsAt: 1_900_018_000_000,
+    });
+  });
+});
