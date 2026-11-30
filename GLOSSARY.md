@@ -65,11 +65,11 @@ A Session's earlier output, beyond what fits on screen, that the owner can scrol
 _Avoid_: scrollback, buffer
 
 **Link**:
-A web address in a Session's output that the owner can open in a new browser tab: with Cmd-click outside the **Phone layout**, or a tap in it. File paths and other addresses that only make sense on the Host are not Links.
+A web address in a Session's output or a **Transcript** that the owner can open in a new browser tab. In a Session, it opens with Cmd-click outside the **Phone layout**, or a tap in it; in a Transcript, with a plain click or tap. File paths and other addresses that only make sense on the Host are not Links.
 _Avoid_: URL, hyperlink
 
 **Bell**:
-A Session's request for attention, raised when the Session's program rings the terminal bell and cleared once the owner views that Session.
+A Session's request for attention, raised when the Session's program rings the terminal bell and cleared once the owner views that Session. Reading its **Transcript** isn't viewing it.
 _Avoid_: notification, alert, activity
 
 **Working**:
@@ -87,6 +87,10 @@ _Avoid_: done, finished, inactive, ready
 **Claude conversation**:
 A Claude Code conversation. A Claude Session runs one at a time and knows it by its conversation ID. One started by hand in an ordinary Session is invisible to k-bench.
 _Avoid_: session, Claude session id (use conversation ID)
+
+**Transcript**:
+A read-only, readable copy of the **Claude conversation** a **Claude Session** is running now, which the owner opens over that Session to read, select, copy and open its Links. It shows the conversation as it was when opened, starting from the latest turns, and reaches back only to that conversation's start. A shell has none.
+_Avoid_: log, history, chat, conversation view
 
 **Model**:
 The Claude model a Claude Session's Claude Code is using now. It starts as the model in its **Launch options**, and changes when the owner switches model inside Claude Code. k-bench knows it only once Claude Code has reported it.
