@@ -51,7 +51,9 @@
 #                   transcript SECTION`. Sections: `basic`, two short turns with a long
 #                   bookkeeping line and an entry type k-bench doesn't know; `many_turns`,
 #                   45 turns asking `made-up question 1` to `made-up question 45`, each with a
-#                   long reply, enough for three pages
+#                   long reply, enough for three pages; `markdown`, one turn whose reply is
+#                   Markdown, with a heading, a list, a code block, a web address, a file
+#                   path and text that would be HTML
 #   shrink-transcript
 #                   empties the conversation's file, as if it were replaced, then prints
 #                   `claude-stub shrank transcript`
@@ -204,6 +206,17 @@ write_section_many_turns() {
       "$(assistant_entry "Made-up answer $turn:$(printf ' more made-up words%.0s' $(seq 80))")"
     turn=$((turn + 1))
   done
+}
+
+# One turn whose reply is Markdown: a heading, a list holding a file path, a TypeScript code
+# block, a web address and text that would be HTML. The reply's text is JSON-escaped here
+# already, since it spans lines.
+write_section_markdown() {
+  record \
+    "$(user_entry "Show me the made-up plan.")" \
+    "$(printf '{"type":"assistant","uuid":"%s","parentUuid":null,"isSidechain":false,"sessionId":"%s","message":{"id":"msg_stub","role":"assistant","type":"message","model":"claude-stub","content":[{"type":"text","text":"%s"}],"stop_reason":"end_turn"}}' \
+      "$(uuidgen | tr 'A-Z' 'a-z')" "$id" \
+      '## Made-up plan\n\n- Tidy the made-up notes\n- Read notes/plan.md again\n\n```ts\nconst answer = 42;\n```\n\nThe made-up guide is at https://links.k-bench.test/guide and <b>not html</b> stays text.')"
 }
 
 # Claude Code's UserPromptSubmit, for the message in $1.

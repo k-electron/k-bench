@@ -1,9 +1,11 @@
 import { XIcon } from "lucide-react";
 import { type ReactNode, useEffect, useLayoutEffect, useRef } from "react";
 import type { SessionState } from "../../../src/shared/state-protocol.ts";
+import { loadHighlighter } from "../highlighting";
 import { TERMINAL_BACKGROUND } from "../terminalLook";
 import { type TranscriptPages, useTranscriptPages } from "../transcriptPages";
 import { IconButton } from "./IconButton";
+import { loadMarkdown } from "./LazyMarkdown";
 import { PaneNotice } from "./Pane";
 import { TranscriptItemView } from "./TranscriptItem";
 
@@ -35,6 +37,13 @@ export function Transcript({
 
   useEffect(() => {
     root.current?.focus();
+  }, []);
+
+  // Markdown and code highlighting arrive with the first Transcript opened, never with the
+  // terminal.
+  useEffect(() => {
+    void loadMarkdown();
+    void loadHighlighter();
   }, []);
 
   // Where the reader was just before earlier turns were added above, to keep them there.
