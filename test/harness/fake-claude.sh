@@ -49,7 +49,8 @@
 #                   appends one section of a made-up ready-made transcript to the
 #                   conversation's file, which saves it, then prints `claude-stub wrote
 #                   transcript SECTION`. Sections: `basic`, two short turns with a long
-#                   bookkeeping line and an entry type k-bench doesn't know
+#                   bookkeeping line and an entry type k-bench doesn't know; `tools`, one
+#                   turn of thinking and tool calls (see write_section_tools)
 #   (other)         is a message, one whole turn: UserPromptSubmit runs, the conversation is
 #                   saved, as Claude Code does once the first message is sent, with the
 #                   message and a made-up reply ("Made-up reply to: <message>") appended to
@@ -186,6 +187,48 @@ write_section_basic() {
     "$(user_entry "And the second list?")" \
     "$(assistant_entry "The second list is tidy too.")" \
     '{"type":"kb-unknown-entry","uuid":"x-1","parentUuid":null,"something":42}'
+}
+
+# Claude's tool call $1 (its ID) to the tool $2 with the input JSON $3.
+tool_use_entry() {
+  printf '{"type":"assistant","uuid":"%s","parentUuid":null,"isSidechain":false,"message":{"id":"msg_stub","role":"assistant","type":"message","content":[{"type":"tool_use","id":"%s","name":"%s","input":%s}],"stop_reason":"tool_use"}}' \
+    "$(uuidgen | tr 'A-Z' 'a-z')" "$1" "$2" "$3"
+}
+
+# The result of the tool call $1, the JSON content $2 (a string or a list of blocks), with
+# `is_error` $3 when given: a user entry, as Claude Code records it.
+tool_result_entry() {
+  error=
+  [ -n "$3" ] && error=",\"is_error\":$3"
+  printf '{"type":"user","uuid":"%s","parentUuid":null,"isSidechain":false,"toolUseResult":{},"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"%s","content":%s%s}]}}' \
+    "$(uuidgen | tr 'A-Z' 'a-z')" "$1" "$2" "$error"
+}
+
+# One turn of tool calls: thinking with text and thinking without (as Claude Code mostly
+# keeps it), a Bash call with output, a failing Read, an Edit, an Agent call with a line of
+# the subagent's own conversation, a Bash call whose output is far longer than a Transcript
+# shows, bookkeeping, an entry type k-bench doesn't know and a line that isn't JSON.
+write_section_tools() {
+  long=$(seq 1 3000 | awk '{ printf "made-up log line %d\\n", $1 }')
+  record \
+    "$(user_entry "Please check the made-up project.")" \
+    '{"type":"assistant","uuid":"t-1","parentUuid":null,"message":{"id":"msg_stub","role":"assistant","content":[{"type":"thinking","thinking":"Made-up thinking about the project.","signature":"c2ln"}]}}' \
+    '{"type":"assistant","uuid":"t-2","parentUuid":null,"message":{"id":"msg_stub","role":"assistant","content":[{"type":"thinking","thinking":"","signature":"c2ln"}]}}' \
+    "$(tool_use_entry toolu_kb_bash Bash '{"command":"git status\ngit log -1","description":"Made-up check"}')" \
+    "$(tool_result_entry toolu_kb_bash '"On branch made-up\nnothing to commit"' false)" \
+    '{"type":"system","uuid":"s-1","parentUuid":null,"subtype":"turn_duration","durationMs":1000}' \
+    "$(tool_use_entry toolu_kb_read Read '{"file_path":"/project/missing.txt"}')" \
+    "$(tool_result_entry toolu_kb_read '"File does not exist."' true)" \
+    "$(tool_use_entry toolu_kb_edit Edit '{"file_path":"/project/notes.txt","old_string":"first line\nold line\nlast line","new_string":"first line\nnew line\nlast line","replace_all":false}')" \
+    "$(tool_result_entry toolu_kb_edit '"The made-up file has been updated."')" \
+    "$(tool_use_entry toolu_kb_agent Agent '{"description":"Look around the made-up project","prompt":"Made-up task.","subagent_type":"Explore"}')" \
+    '{"type":"assistant","uuid":"t-3","parentUuid":null,"isSidechain":true,"agentId":"made-up","message":{"id":"msg_sub","role":"assistant","content":[{"type":"text","text":"The subagent'"'"'s own made-up words."}]}}' \
+    "$(tool_result_entry toolu_kb_agent '[{"type":"text","text":"Made-up agent summary."}]')" \
+    '{"type":"kb-unknown-tool-entry","uuid":"x-2","parentUuid":null,"something":43}' \
+    '{"type":"user","message":{"role":"user","content":"this made-up line is cut off' \
+    "$(tool_use_entry toolu_kb_long Bash '{"command":"cat made-up.log"}')" \
+    "$(tool_result_entry toolu_kb_long "\"$long\"" false)" \
+    "$(assistant_entry "Checked the made-up project.")"
 }
 
 # Claude Code's UserPromptSubmit, for the message in $1.

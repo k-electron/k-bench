@@ -1,9 +1,7 @@
 import type { ReactNode } from "react";
-import type {
-  TranscriptItem,
-  TranscriptToolInput,
-} from "../../../src/shared/transcript-protocol.ts";
+import type { TranscriptItem } from "../../../src/shared/transcript-protocol.ts";
 import { CodeBlock } from "./CodeBlock";
+import { TranscriptTool } from "./TranscriptTool";
 
 /** A block folded to one summary line, which a click or tap opens and folds again. */
 function Folded({ summary, children }: { summary: ReactNode; children: ReactNode }) {
@@ -15,18 +13,6 @@ function Folded({ summary, children }: { summary: ReactNode; children: ReactNode
       <div className="flex flex-col gap-2 px-2 pb-2">{children}</div>
     </details>
   );
-}
-
-/** A tool call's input, as plain text. */
-function inputText(input: TranscriptToolInput): string {
-  switch (input.form) {
-    case "command":
-      return input.command;
-    case "edit":
-      return `${input.path}\n--- before\n${input.before}\n+++ after\n${input.after}`;
-    case "json":
-      return input.json;
-  }
 }
 
 /** An entry as it was in the file: indented when it is JSON, else as it was. */
@@ -58,8 +44,7 @@ export function TranscriptItemView({ item }: { item: TranscriptItem }) {
     case "tool":
       return (
         <Folded summary={[item.name, item.summary].filter(Boolean).join(" · ")}>
-          <CodeBlock code={inputText(item.input)} />
-          {item.result && <CodeBlock code={item.result.text} />}
+          <TranscriptTool item={item} />
         </Folded>
       );
     case "raw":
