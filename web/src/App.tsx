@@ -8,6 +8,7 @@ import { SidebarInset, SidebarProvider, useSidebar } from "@/components/ui/sideb
 import { WorkspaceView } from "@/components/WorkspaceView";
 import { cn } from "@/lib/utils";
 import { usePhoneView } from "./phoneView";
+import { useTranscriptOpen } from "./transcriptView";
 import { ActionsProvider, useAppState } from "./useAppState";
 import { useIsPhone } from "./useIsPhone";
 import { useKeyboardUp } from "./useKeyboardUp";
@@ -55,7 +56,10 @@ function Shell() {
     else view.openOtherSession(workspaceId, id);
     closeDrawer();
   };
-  const phoneSessionId = phoneView.session?.id;
+  const phoneSession = phoneView.session;
+  const phoneSessionId = phoneSession?.id;
+  // Showing another Session, or leaving the Phone layout, closes its Transcript.
+  const transcriptOpen = useTranscriptOpen("phone", phone ? phoneSessionId : undefined);
 
   return (
     <ActionsProvider value={actions}>
@@ -110,14 +114,18 @@ function Shell() {
         <div className="relative flex min-h-0 flex-1 flex-col">
           {state &&
             (phone ? (
-              <PhoneView view={phoneView} workspaces={state.workspaces} />
+              <PhoneView
+                view={phoneView}
+                workspaces={state.workspaces}
+                transcriptOpen={transcriptOpen}
+              />
             ) : (
               <WorkspaceView view={view} workspaces={state.workspaces} />
             ))}
           {keyboardUp && phoneSessionId && <TypingKeys />}
         </div>
-        {phone && !keyboardUp && phoneSessionId && (
-          <ExtraKeys sessionId={phoneSessionId} />
+        {phone && !keyboardUp && phoneSession && (
+          <ExtraKeys session={phoneSession} transcriptOpen={transcriptOpen} />
         )}
       </SidebarInset>
     </ActionsProvider>

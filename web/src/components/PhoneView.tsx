@@ -15,11 +15,13 @@ import { cn } from "@/lib/utils";
 import { sessionsByRole } from "../../../src/shared/session-roles.ts";
 import type { SessionState, WorkspaceState } from "../../../src/shared/state-protocol.ts";
 import type { PhoneView as View } from "../phoneView";
+import { closeTranscript } from "../transcriptView";
 import type { HintMarker } from "../workspaces";
 import { SessionIcon } from "./SessionIcon";
 import { SessionMarker } from "./SessionMarker";
 import { MARKER_SAYS, StatusDot } from "./StatusDot";
 import { GIVES_WAY_FIRST, TopBarContextUsed } from "./TopBarContextUsed";
+import { Transcript } from "./Transcript";
 import { WorkspaceTile } from "./WorkspaceTile";
 import { SessionBody } from "./WorkspaceView";
 
@@ -250,15 +252,19 @@ function SheetRow({
 
 /**
  * The main view on a phone: one Session of the Open Workspace, filling the screen. Only it
- * has a terminal attached, so every other Session can ring its Bell.
+ * has a terminal attached, so every other Session can ring its Bell. Its Transcript, opened
+ * from the Extra keys, covers the terminal, which then lets go of the Session too.
  */
 export function PhoneView({
   view,
   workspaces,
+  transcriptOpen,
 }: {
   view: View;
   /** Every Workspace, for the folder picker of a Missing one's Change folder. */
   workspaces: WorkspaceState[];
+  /** Whether the Session's Transcript is open. */
+  transcriptOpen: boolean;
 }) {
   const { workspace, session } = view;
   if (!workspace) {
@@ -269,17 +275,22 @@ export function PhoneView({
     );
   }
   return (
-    <div className="min-h-0 flex-1">
+    <div className="relative min-h-0 flex-1">
       {session && (
         <SessionBody
           session={session}
           workspace={workspace}
           workspaces={workspaces}
-          // The Extra keys type into it, but the on-screen keyboard waits for a tap.
-          focused
+          // The Extra keys type into it, but the on-screen keyboard waits for a tap, so
+          // closing its Transcript leaves the keyboard down.
+          focused={!transcriptOpen}
           takesFocus={false}
+          paused={transcriptOpen}
           starting={view.starting}
         />
+      )}
+      {session && transcriptOpen && (
+        <Transcript session={session} onClose={() => closeTranscript("phone")} />
       )}
     </div>
   );
