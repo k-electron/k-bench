@@ -49,7 +49,12 @@
 #                   appends one section of a made-up ready-made transcript to the
 #                   conversation's file, which saves it, then prints `claude-stub wrote
 #                   transcript SECTION`. Sections: `basic`, two short turns with a long
-#                   bookkeeping line and an entry type k-bench doesn't know
+#                   bookkeeping line and an entry type k-bench doesn't know; `many_turns`,
+#                   45 turns asking `made-up question 1` to `made-up question 45`, each with a
+#                   long reply, enough for three pages
+#   shrink-transcript
+#                   empties the conversation's file, as if it were replaced, then prints
+#                   `claude-stub shrank transcript`
 #   (other)         is a message, one whole turn: UserPromptSubmit runs, the conversation is
 #                   saved, as Claude Code does once the first message is sent, with the
 #                   message and a made-up reply ("Made-up reply to: <message>") appended to
@@ -188,6 +193,19 @@ write_section_basic() {
     '{"type":"kb-unknown-entry","uuid":"x-1","parentUuid":null,"something":42}'
 }
 
+# 45 turns, `made-up question 1` to `made-up question 45`, each answered at a length that
+# wraps over several lines, so a Transcript needs three pages, each taller than a Pane, and
+# more than one read of the file for them.
+write_section_many_turns() {
+  turn=1
+  while [ "$turn" -le 45 ]; do
+    record \
+      "$(user_entry "made-up question $turn")" \
+      "$(assistant_entry "Made-up answer $turn:$(printf ' more made-up words%.0s' $(seq 80))")"
+    turn=$((turn + 1))
+  done
+}
+
 # Claude Code's UserPromptSubmit, for the message in $1.
 prompt_submit() {
   prompt=$(printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g')
@@ -274,6 +292,10 @@ while IFS= read -r line; do
       section=${line#transcript }
       "write_section_$section"
       echo "claude-stub wrote transcript $section"
+      ;;
+    shrink-transcript)
+      : >"$saved/$id.jsonl"
+      echo "claude-stub shrank transcript"
       ;;
     "print "*)
       end=$(($(date +%s) + ${line#print }))

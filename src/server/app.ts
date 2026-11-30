@@ -188,7 +188,7 @@ export function createApp(
     c.json(await service.restartSession(c.req.param("id"))),
   );
   app.get("/api/sessions/:id/transcript", async (c) =>
-    c.json(await service.transcriptPage(c.req.param("id"))),
+    c.json(await service.transcriptPage(c.req.param("id"), c.req.query("before"))),
   );
 
   // Last, so it only answers what the API did not.
