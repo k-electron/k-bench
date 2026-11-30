@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
 import type { TranscriptItem } from "../../../src/shared/transcript-protocol.ts";
 import { CodeBlock } from "./CodeBlock";
+import { CopyButton } from "./CopyButton";
+import { Markdown } from "./LazyMarkdown";
 import { TranscriptTool } from "./TranscriptTool";
 
 /** A block folded to one summary line, which a click or tap opens and folds again. */
@@ -29,12 +31,18 @@ export function TranscriptItemView({ item }: { item: TranscriptItem }) {
   switch (item.kind) {
     case "prompt":
       return (
-        <div className="self-end rounded-lg bg-muted px-3 py-2 whitespace-pre-wrap break-words">
-          {item.text}
+        <div className="flex max-w-full flex-col items-end gap-0.5 self-end">
+          <Markdown text={item.text} className="rounded-lg bg-muted px-3 py-2" />
+          <CopyButton text={item.text} label="Copy message" />
         </div>
       );
     case "reply":
-      return <div className="whitespace-pre-wrap break-words">{item.text}</div>;
+      return (
+        <div className="flex flex-col items-start gap-0.5">
+          <Markdown text={item.text} className="w-full" />
+          <CopyButton text={item.text} label="Copy reply" />
+        </div>
+      );
     case "thinking":
       return (
         <Folded summary="Thinking">

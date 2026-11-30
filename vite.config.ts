@@ -11,7 +11,8 @@ export default defineConfig({
   root: "web",
   plugins: [react(), tailwindcss()],
   resolve: { alias: { "@": resolve("web/src") } },
-  // The app is one chunk served from the Host over the tailnet; xterm.js alone is ~300 kB.
+  // The app is served from the Host over the tailnet as one chunk, xterm.js alone ~300 kB,
+  // plus what only a Transcript needs (Markdown and code highlighting), loaded once one opens.
   build: { outDir: "../dist/web", emptyOutDir: true, chunkSizeWarningLimit: 1000 },
   server: {
     proxy: {

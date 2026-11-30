@@ -50,7 +50,9 @@
 #                   conversation's file, which saves it, then prints `claude-stub wrote
 #                   transcript SECTION`. Sections: `basic`, two short turns with a long
 #                   bookkeeping line and an entry type k-bench doesn't know; `tools`, one
-#                   turn of thinking and tool calls (see write_section_tools)
+#                   turn of thinking and tool calls (see write_section_tools); `markdown`,
+#                   one turn whose reply is Markdown, with a heading, a list, a code block, a
+#                   web address, a file path and text that would be HTML
 #   (other)         is a message, one whole turn: UserPromptSubmit runs, the conversation is
 #                   saved, as Claude Code does once the first message is sent, with the
 #                   message and a made-up reply ("Made-up reply to: <message>") appended to
@@ -229,6 +231,17 @@ write_section_tools() {
     "$(tool_use_entry toolu_kb_long Bash '{"command":"cat made-up.log"}')" \
     "$(tool_result_entry toolu_kb_long "\"$long\"" false)" \
     "$(assistant_entry "Checked the made-up project.")"
+}
+
+# One turn whose reply is Markdown: a heading, a list holding a file path, a TypeScript code
+# block, a web address and text that would be HTML. The reply's text is JSON-escaped here
+# already, since it spans lines.
+write_section_markdown() {
+  record \
+    "$(user_entry "Show me the made-up plan.")" \
+    "$(printf '{"type":"assistant","uuid":"%s","parentUuid":null,"isSidechain":false,"sessionId":"%s","message":{"id":"msg_stub","role":"assistant","type":"message","model":"claude-stub","content":[{"type":"text","text":"%s"}],"stop_reason":"end_turn"}}' \
+      "$(uuidgen | tr 'A-Z' 'a-z')" "$id" \
+      '## Made-up plan\n\n- Tidy the made-up notes\n- Read notes/plan.md again\n\n```ts\nconst answer = 42;\n```\n\nThe made-up guide is at https://links.k-bench.test/guide and <b>not html</b> stays text.')"
 }
 
 # Claude Code's UserPromptSubmit, for the message in $1.
