@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type {
   TranscriptPage,
   TranscriptTurn,
@@ -17,43 +17,92 @@ export interface TranscriptPages {
   turns: TranscriptTurn[];
   /** Whether the turns reach back to the conversation's start. */
   atStart: boolean;
+  /**
+   * Fetches the page before the turns and adds it above them, unless they reach the start or
+   * it is already being fetched. `beforeAdding` runs just before it is added, while the page
+   * still shows the turns without it.
+   */
+  loadEarlier: (beforeAdding: () => void) => void;
 }
 
-const LOADING: TranscriptPages = { status: "loading", turns: [], atStart: false };
+/** The turns fetched so far, and the cursor for the page before them. */
+interface Fetched {
+  status: TranscriptPages["status"];
+  turns: TranscriptTurn[];
+  before: string | null;
+}
+
+const LOADING: Fetched = { status: "loading", turns: [], before: null };
+
+/** What a page the server answered, or failed to, leaves to show. */
+function shown(page: TranscriptPage | undefined): Fetched {
+  if (page === undefined) return { status: "failed", turns: [], before: null };
+  return page.status === "ok"
+    ? { status: "ok", turns: page.turns, before: page.before }
+    : { status: page.status, turns: [], before: null };
+}
 
 /**
- * The Transcript of the Session `sessionId`, fetched once as it opens: a snapshot, which
- * reopening refreshes. `available` is the Session's `transcript` state: without it the
- * Session needs a restart, which is answered without asking the server.
+ * The Transcript of the Session `sessionId`, as of when it opened: a snapshot, which
+ * reopening refreshes. It fetches the latest page as it opens, and each page before on
+ * `loadEarlier`, through the cursor the page after answered. `available` is the Session's
+ * `transcript` state: without it the Session needs a restart, which is answered without
+ * asking the server.
  */
 export function useTranscriptPages(
   sessionId: string,
   available: boolean,
 ): TranscriptPages {
-  const [pages, setPages] = useState<TranscriptPages>(LOADING);
+  const [fetched, setFetched] = useState<Fetched>(LOADING);
+  // The cursor of the page before being fetched, so it is asked for once.
+  const fetching = useRef<string | null>(null);
+
   useEffect(() => {
     if (!available) {
-      setPages({ status: "restart", turns: [], atStart: true });
+      setFetched({ status: "restart", turns: [], before: null });
       return;
     }
     let current = true;
-    setPages(LOADING);
+    setFetched(LOADING);
     api.transcript(sessionId).then(
       (page) => {
-        if (!current) return;
-        setPages(
-          page.status === "ok"
-            ? { status: "ok", turns: page.turns, atStart: page.before === null }
-            : { status: page.status, turns: [], atStart: true },
-        );
+        if (current) setFetched(shown(page));
       },
       () => {
-        if (current) setPages({ status: "failed", turns: [], atStart: true });
+        if (current) setFetched(shown(undefined));
       },
     );
     return () => {
       current = false;
     };
   }, [sessionId, available]);
-  return pages;
+
+  const before = fetched.status === "ok" ? fetched.before : null;
+  const loadEarlier = useCallback(
+    (beforeAdding: () => void) => {
+      if (before === null || fetching.current === before) return;
+      fetching.current = before;
+      const add = (page: TranscriptPage | undefined) => {
+        if (fetching.current === before) fetching.current = null;
+        beforeAdding();
+        // Unless the Transcript moved on meanwhile, to another Session or a reopen.
+        setFetched((now) => {
+          if (now.status !== "ok" || now.before !== before) return now;
+          const earlier = shown(page);
+          return earlier.status === "ok"
+            ? { ...earlier, turns: [...earlier.turns, ...now.turns] }
+            : earlier;
+        });
+      };
+      api.transcript(sessionId, before).then(add, () => add(undefined));
+    },
+    [sessionId, before],
+  );
+
+  return {
+    status: fetched.status,
+    turns: fetched.turns,
+    atStart: fetched.before === null,
+    loadEarlier,
+  };
 }

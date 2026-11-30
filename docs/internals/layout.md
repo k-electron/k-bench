@@ -58,7 +58,7 @@ Views:
 - `phoneView.ts`: the same for the Phone layout: which Session of the Open Workspace is on screen, kept per Workspace on this Device.
 - `workspaces.ts`: what both views and the sidebar read off the state: the Open Workspace, and which marker a Session shows and which hint other Sessions give ([The marker](session-states.md#the-marker)).
 - `folders.ts`: the folder picker's pure path work: Places, breadcrumbs, typed paths and new folder names.
-- `transcriptView.ts`: which Transcripts are open on this page, one per Pane and one for the Phone layout, each for the Session it was opened for, so it closes once its place shows another. Nothing about it is kept. `transcriptPages.ts` fetches an open Transcript's turns.
+- `transcriptView.ts`: which Transcripts are open on this page, one per Pane and one for the Phone layout, each for the Session it was opened for, so it closes once its place shows another. Nothing about it is kept. `transcriptPages.ts` fetches an open Transcript's turns: the latest page as it opens, then each page before as the owner scrolls near the top, which `Transcript` adds above while keeping the turn being read in place.
 - `useIsPhone.ts`: the one breakpoint for the Phone layout. `useKeyboardUp.ts`: whether the on-screen keyboard is up, and the area the app fits into then. `useSidebarCollapsed.ts`: whether the sidebar is collapsed on this Device, which `App.tsx` hands the `SidebarProvider`.
 
 The terminal:
