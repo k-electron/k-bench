@@ -8,6 +8,7 @@ import {
   writeReadyMadeTranscript,
 } from "./harness/fake-claude.ts";
 import type { TestServer } from "./harness/instance.ts";
+import { pollUntil } from "./harness/poll.ts";
 import type { TerminalClient } from "./harness/terminal.ts";
 
 // The Transcript route reads the Claude conversation a Claude Session runs now, through the
@@ -113,6 +114,33 @@ describe("The Transcript route", () => {
     expect(fakeClaudeConversation(terminal)).toBeDefined();
 
     expect(await transcript(server, claude.id)).toEqual({ status: "restart" });
+  });
+
+  it("reads only the new conversation after a /clear", async () => {
+    const { server, workspace } = await boot();
+    const { claude, terminal } = await startedClaude(server, workspace.id);
+    await say(terminal, "said before the clear");
+    const before = fakeClaudeConversation(terminal);
+    terminal.run("clear");
+    await pollUntil(() => fakeClaudeConversation(terminal) !== before, {
+      description: "the conversation to change",
+    });
+    await say(terminal, "said after the clear");
+
+    const prompts = await pollUntil(
+      async () => {
+        const page = await transcript(server, claude.id);
+        const prompts =
+          page.status === "ok"
+            ? page.turns.flatMap((turn) =>
+                turn.items.filter((i) => i.kind === "prompt").map((i) => i.text),
+              )
+            : [];
+        return prompts.includes("said after the clear") && prompts;
+      },
+      { description: "the Transcript to show the new conversation" },
+    );
+    expect(prompts).toEqual(["said after the clear"]);
   });
 });
 

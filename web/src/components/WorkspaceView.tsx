@@ -77,6 +77,7 @@ export function SessionBody({
   workspaces,
   focused,
   takesFocus,
+  paused,
   starting,
 }: {
   session: SessionState;
@@ -88,6 +89,11 @@ export function SessionBody({
   focused: boolean;
   /** Passed to `TerminalView`. */
   takesFocus?: boolean;
+  /**
+   * Its Transcript covers the terminal, which then lets go of the Session: reading the
+   * Transcript isn't viewing the Session, so its Bell can be raised.
+   */
+  paused?: boolean;
   /** The Workspace is being opened, which starts its Prime and Worker. */
   starting: boolean;
 }) {
@@ -101,6 +107,7 @@ export function SessionBody({
       session={session}
       focused={focused}
       takesFocus={takesFocus}
+      paused={paused}
       starting={waiting}
     />
   );
@@ -149,11 +156,16 @@ export function WorkspaceView({
   const dragFrom = useRef(view.ratio);
   const [dragging, setDragging] = useState(false);
 
-  const shownIn = (content: PaneContent) =>
-    content.kind === "session" ? content.session.id : undefined;
+  // A Pane shut to its Rail shows no Session, so its Transcript closes with it.
+  const shownIn = (side: Side) => {
+    const content = view[side];
+    return content.kind === "session" && view.shut !== side
+      ? content.session.id
+      : undefined;
+  };
   const transcriptOpen: Record<Side, boolean> = {
-    left: useTranscriptOpen("left", shownIn(view.left)),
-    right: useTranscriptOpen("right", shownIn(view.right)),
+    left: useTranscriptOpen("left", shownIn("left")),
+    right: useTranscriptOpen("right", shownIn("right")),
   };
 
   const { workspace } = view;
@@ -172,6 +184,7 @@ export function WorkspaceView({
       workspaces={workspaces}
       // An open Transcript has the keyboard; the terminal takes it back as it closes.
       focused={view.focusedTerminal === side && !transcriptOpen[side]}
+      paused={transcriptOpen[side]}
       starting={view.starting}
     />
   );
