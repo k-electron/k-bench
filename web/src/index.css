@@ -104,3 +104,55 @@
 :not(.link-modifier-held) > .xterm .xterm-cursor-pointer {
   cursor: inherit;
 }
+
+/*
+ * Markdown in a Transcript (`web/src/components/Markdown.tsx`): Tailwind resets headings,
+ * lists and the rest to plain text, so they get their look back here.
+ */
+.transcript-markdown {
+  & :where(h1, h2, h3, h4, h5, h6) {
+    @apply mt-2 font-semibold;
+  }
+  & :where(h1) {
+    @apply text-lg;
+  }
+  & :where(h2) {
+    @apply text-base;
+  }
+  & :where(p, ul, ol, blockquote, table, pre) {
+    @apply my-2 first:mt-0 last:mb-0;
+  }
+  & :where(ul) {
+    @apply list-disc pl-5;
+  }
+  & :where(ol) {
+    @apply list-decimal pl-5;
+  }
+  & :where(li + li) {
+    @apply mt-1;
+  }
+  & :where(a[href]) {
+    @apply text-primary underline underline-offset-2;
+  }
+  & :where(code) {
+    @apply rounded bg-muted/60 px-1 py-0.5 font-mono text-[0.9em];
+  }
+  & :where(pre) {
+    @apply overflow-x-auto rounded-md bg-muted/40 p-2 text-xs leading-relaxed;
+  }
+  & :where(pre code) {
+    @apply bg-transparent p-0;
+  }
+  & :where(blockquote) {
+    @apply border-l-2 pl-3 text-muted-foreground;
+  }
+  & :where(table) {
+    @apply block overflow-x-auto border-collapse;
+  }
+  & :where(th, td) {
+    @apply border px-2 py-1 text-left;
+  }
+  & :where(hr) {
+    @apply my-3;
+  }
+}

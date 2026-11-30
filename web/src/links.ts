@@ -10,7 +10,7 @@ function holdsLinkModifier(event: MouseEvent | KeyboardEvent): boolean {
 }
 
 /** Whether `address` can be a Link, as `GLOSSARY.md` defines one. */
-function isLinkAddress(address: string): boolean {
+export function isLinkAddress(address: string): boolean {
   try {
     const { protocol } = new URL(address);
     return protocol === "http:" || protocol === "https:";
@@ -23,7 +23,7 @@ function isLinkAddress(address: string): boolean {
  * Opens `address` in a new browser tab, with no confirm box and no handle back to k-bench
  * for the new page. Does nothing for an address that can't be a Link.
  */
-function openLink(address: string): void {
+export function openLink(address: string): void {
   if (isLinkAddress(address)) window.open(address, "_blank", "noopener");
 }
 
