@@ -154,11 +154,13 @@ test("the highlighter loads only once a Transcript opens", async ({
   kbench,
   page,
 }) => {
+  // The chunk's file name is the only sign the browser gives of which module arrived: Vite
+  // names a lazily loaded chunk after its module, `web/src/shikiHighlighter.ts`.
   const highlighterLoaded = () =>
     page.evaluate(() =>
       performance
         .getEntriesByType("resource")
-        .some((entry) => /\/highlighter-[^/]*\.js$/.test(entry.name)),
+        .some((entry) => /\/shikiHighlighter-[^/]*\.js$/.test(entry.name)),
     );
 
   await app.createWorkspace(kbench.instance.makeFolder("project"));

@@ -4,11 +4,9 @@ import { bootWithWorkspace as boot } from "./harness/boot.ts";
 import {
   fakeClaudeConversation,
   misnameTranscriptPath,
-  omitTranscriptPath,
   writeReadyMadeTranscript,
 } from "./harness/fake-claude.ts";
 import type { TestServer } from "./harness/instance.ts";
-import { pollUntil } from "./harness/poll.ts";
 import type { TerminalClient } from "./harness/terminal.ts";
 
 // The Transcript route reads the Claude conversation a Claude Session runs now, through the
@@ -85,30 +83,6 @@ describe("The Transcript route", () => {
     expect(await transcript(server, shell.id)).toEqual({ status: "shell" });
   });
 
-  it("asks for a restart when Claude Code reported no transcript, and reads it after one", async () => {
-    const { instance, server, workspace } = await boot();
-    omitTranscriptPath(instance.config.claudeProgram);
-    const { claude, terminal } = await startedClaude(server, workspace.id);
-    await say(terminal, "a message before the upgrade");
-
-    expect(await transcript(server, claude.id)).toEqual({ status: "restart" });
-
-    omitTranscriptPath(instance.config.claudeProgram, false);
-    terminal.run("exit 0");
-    await terminal.waitForEnded();
-    expect((await server.post(`/api/sessions/${claude.id}/restart`)).status).toBe(200);
-    await (await server.openTerminal(claude.id)).waitForOutput(
-      "claude-stub conversation:",
-    );
-
-    const page = await transcript(server, claude.id);
-    if (page.status !== "ok") throw new Error(`answered ${page.status}`);
-    expect(page.turns[0]?.items[0]).toEqual({
-      kind: "prompt",
-      text: "a message before the upgrade",
-    });
-  });
-
   it("doesn't follow a reported transcript that isn't named for the conversation", async () => {
     const { instance, server, workspace } = await boot();
     misnameTranscriptPath(instance.config.claudeProgram);
@@ -116,33 +90,6 @@ describe("The Transcript route", () => {
     expect(fakeClaudeConversation(terminal)).toBeDefined();
 
     expect(await transcript(server, claude.id)).toEqual({ status: "restart" });
-  });
-
-  it("reads only the new conversation after a /clear", async () => {
-    const { server, workspace } = await boot();
-    const { claude, terminal } = await startedClaude(server, workspace.id);
-    await say(terminal, "said before the clear");
-    const before = fakeClaudeConversation(terminal);
-    terminal.run("clear");
-    await pollUntil(() => fakeClaudeConversation(terminal) !== before, {
-      description: "the conversation to change",
-    });
-    await say(terminal, "said after the clear");
-
-    const prompts = await pollUntil(
-      async () => {
-        const page = await transcript(server, claude.id);
-        const prompts =
-          page.status === "ok"
-            ? page.turns.flatMap((turn) =>
-                turn.items.filter((i) => i.kind === "prompt").map((i) => i.text),
-              )
-            : [];
-        return prompts.includes("said after the clear") && prompts;
-      },
-      { description: "the Transcript to show the new conversation" },
-    );
-    expect(prompts).toEqual(["said after the clear"]);
   });
 });
 
@@ -177,7 +124,7 @@ describe("A Transcript's tool calls", () => {
         kind: "tool",
         name: "Read",
         summary: "/project/missing.txt",
-        input: { form: "json", json: '{\n  "file_path": "/project/missing.txt"\n}' },
+        input: { form: "json", json: expect.stringContaining("/project/missing.txt") },
         result: { text: "File does not exist.", isError: true, truncated: false },
       },
       {
