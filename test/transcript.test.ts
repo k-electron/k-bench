@@ -146,6 +146,82 @@ describe("The Transcript route", () => {
   });
 });
 
+describe("A Transcript's tool calls", () => {
+  it("answers thinking and each tool call with its input and result, in the turn they answer", async () => {
+    const { server, workspace } = await boot();
+    const { claude, terminal } = await startedClaude(server, workspace.id);
+    await writeReadyMadeTranscript(terminal, "tools");
+
+    const page = await transcript(server, claude.id);
+
+    if (page.status !== "ok") throw new Error(`answered ${page.status}`);
+    // Tool results, recorded as user entries, stay in the turn of the call they answer; the
+    // thinking Claude Code kept no text of, bookkeeping and the subagent's own conversation
+    // don't show; an unknown entry type and a line that isn't JSON come back raw.
+    expect(page.turns).toHaveLength(1);
+    expect(page.turns[0]?.items).toEqual([
+      { kind: "prompt", text: "Please check the made-up project." },
+      { kind: "thinking", text: "Made-up thinking about the project." },
+      {
+        kind: "tool",
+        name: "Bash",
+        summary: "git status",
+        input: { form: "command", command: "git status\ngit log -1" },
+        result: {
+          text: "On branch made-up\nnothing to commit",
+          isError: false,
+          truncated: false,
+        },
+      },
+      {
+        kind: "tool",
+        name: "Read",
+        summary: "/project/missing.txt",
+        input: { form: "json", json: '{\n  "file_path": "/project/missing.txt"\n}' },
+        result: { text: "File does not exist.", isError: true, truncated: false },
+      },
+      {
+        kind: "tool",
+        name: "Edit",
+        summary: "/project/notes.txt",
+        input: {
+          form: "edit",
+          path: "/project/notes.txt",
+          before: "first line\nold line\nlast line",
+          after: "first line\nnew line\nlast line",
+        },
+        result: {
+          text: "The made-up file has been updated.",
+          isError: false,
+          truncated: false,
+        },
+      },
+      {
+        kind: "tool",
+        name: "Agent",
+        summary: "Look around the made-up project",
+        input: expect.objectContaining({ form: "json" }),
+        result: { text: "Made-up agent summary.", isError: false, truncated: false },
+      },
+      { kind: "raw", json: expect.stringContaining("kb-unknown-tool-entry") },
+      { kind: "raw", json: expect.stringContaining("this made-up line is cut off") },
+      {
+        kind: "tool",
+        name: "Bash",
+        summary: "cat made-up.log",
+        input: { form: "command", command: "cat made-up.log" },
+        result: expect.objectContaining({ isError: false, truncated: true }),
+      },
+      { kind: "reply", text: "Checked the made-up project." },
+    ]);
+    // A very long result is cut to its start.
+    const long = page.turns[0]?.items.at(-2);
+    if (long?.kind !== "tool") throw new Error("no long result");
+    expect(long.result?.text).toMatch(/^made-up log line 1\nmade-up log line 2\n/);
+    expect(long.result?.text).not.toContain("made-up log line 3000");
+  });
+});
+
 describe("Paging back through a Transcript", () => {
   /** The prompts of a page's turns, in order. */
   function prompts(page: TranscriptPage): string[] {
