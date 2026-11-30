@@ -17,7 +17,7 @@ This replaces an earlier decision that k-bench knows nothing about Claude Code. 
 
 - **A generic per-Session start command, with Claude knowledge only in the web client.** This keeps the server Claude-agnostic. But a precise resume needs the server to remember a conversation ID and build a different command on restart, which already means knowing about Claude.
 - **Detecting Claude Code in any Session, by process or output.** It would mark Sessions where you typed `claude` yourself.
-- **Following the conversation by reading Claude Code's conversation files**, such as the newest transcript in the folder. It guesses when several conversations share a folder, and the file layout is undocumented. The hook is documented and names the conversation exactly.
+- **Following the conversation by reading Claude Code's conversation files**, such as the newest transcript in the folder. It guesses when several conversations share a folder, and while Claude Code documents where its transcripts live, it doesn't document their contents, which change between releases. The hook is documented and names the conversation exactly, and its file too, as `transcript_path`, which is how a Transcript finds the file without k-bench building a path.
 
 ## Consequences
 
