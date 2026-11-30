@@ -4,6 +4,7 @@ import type {
 } from "../../../src/shared/transcript-protocol.ts";
 import { TERMINAL_FONT_FAMILY, terminalTheme } from "../terminalLook";
 import { CodeBlock } from "./CodeBlock";
+import { LinkedText } from "./LinkedText";
 
 type ToolItem = Extract<TranscriptItem, { kind: "tool" }>;
 
@@ -45,7 +46,7 @@ function Diff({ path, before, after }: { path: string; before: string; after: st
     lines.map((text, index) => (
       // biome-ignore lint/suspicious/noArrayIndexKey: a diff's lines never move
       <span key={index} className={`${line} text-muted-foreground before:content-['_']`}>
-        {text}
+        <LinkedText pieces={[{ text }]} />
       </span>
     ));
   return (
@@ -63,7 +64,7 @@ function Diff({ path, before, after }: { path: string; before: string; after: st
             className={`${line} before:content-['-']`}
             style={{ color: terminalTheme.red, backgroundColor: "#ff636918" }}
           >
-            {text}
+            <LinkedText pieces={[{ text }]} />
           </del>
         ))}
         {added.map((text, index) => (
@@ -73,7 +74,7 @@ function Diff({ path, before, after }: { path: string; before: string; after: st
             className={`${line} before:content-['+']`}
             style={{ color: terminalTheme.green, backgroundColor: "#62c07318" }}
           >
-            {text}
+            <LinkedText pieces={[{ text }]} />
           </ins>
         ))}
         {context(trailing)}

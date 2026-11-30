@@ -44,6 +44,7 @@ The flags that reach the stub are the contract with Claude Code, so asserting on
     - `tools` is one turn of Claude's thinking and tool calls: a Bash call with output, a failing Read, an Edit, an Agent call with a line of the subagent's own conversation, a Bash call whose output is longer than a Transcript keeps, bookkeeping, an entry type k-bench doesn't know and a line that isn't JSON.
     - `many_turns` is 45 turns, `made-up question 1` to `made-up question 45`, each with a reply long enough that a page is taller than a Pane, so a Transcript takes three pages and more than one read of the file.
     - `markdown` is one turn whose reply is Markdown: a heading, a list, a TypeScript code block, a quote holding a shell code block, a web address, a file path and text that would be HTML.
+    - `links` is one turn whose thinking, Bash call and its output hold web addresses, beside a file path.
   - `shrink-transcript` empties the conversation's file, as if it were replaced, then prints `claude-stub shrank transcript`, so a cursor from before no longer reaches into it.
 
   Each command runs its hooks before it prints its line, so a test that sees the line knows they have run. To put a Session into Waiting, type the command with `typeIntoSession` rather than through a terminal: a terminal's keys are the owner's, which end Waiting.

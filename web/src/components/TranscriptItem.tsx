@@ -3,6 +3,7 @@ import type { TranscriptItem } from "../../../src/shared/transcript-protocol.ts"
 import { CodeBlock } from "./CodeBlock";
 import { CopyButton } from "./CopyButton";
 import { Markdown } from "./LazyMarkdown";
+import { LinkedText } from "./LinkedText";
 import { TranscriptTool } from "./TranscriptTool";
 
 /** A block folded to one summary line, which a click or tap opens and folds again. */
@@ -46,7 +47,9 @@ export function TranscriptItemView({ item }: { item: TranscriptItem }) {
     case "thinking":
       return (
         <Folded summary="Thinking">
-          <div className="whitespace-pre-wrap break-words">{item.text}</div>
+          <div className="whitespace-pre-wrap break-words">
+            <LinkedText pieces={[{ text: item.text }]} />
+          </div>
         </Folded>
       );
     case "tool":

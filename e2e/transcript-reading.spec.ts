@@ -97,6 +97,37 @@ test("a plain click on a Link opens its address in a new browser tab; a file pat
   await expect(app.transcript("Prime")).toBeVisible();
 });
 
+test("a web address in thinking, a tool call or its output is a Link too; a file path isn't", async ({
+  app,
+  kbench,
+  context,
+}) => {
+  await answerOffline(context);
+  await app.createWorkspace(kbench.instance.makeFolder("project"));
+  await app.openWorkspace("project");
+  await expect(app.marker("sidebar", "Prime", "idle")).toBeVisible();
+  kbench.tellClaude("Prime", "transcript links");
+  await expect(app.terminal("Prime")).toContainText("claude-stub wrote transcript links");
+  await app.transcriptToggle("left").click();
+  const transcript = app.transcript("Prime");
+  const link = (address: string) => transcript.getByRole("link", { name: address });
+
+  await transcript.getByText("Thinking", { exact: true }).click();
+  await expect(link(`${SITE}/notes`)).toBeVisible();
+
+  await transcript.getByText(`Bash · curl -s ${SITE}/status`).click();
+  // The command is highlighted, and its address still one Link.
+  await expect(transcript.getByText("curl", { exact: true })).toBeVisible();
+  await expect(link(`${SITE}/status`)).toBeVisible();
+  await expect(transcript.getByRole("link", { name: /report\.txt/ })).toHaveCount(0);
+
+  const opened = context.waitForEvent("page");
+  await link(`${SITE}/report`).click();
+  const tab = await opened;
+  await expect(tab).toHaveURL(`${SITE}/report`);
+  expect(await tab.evaluate("window.opener")).toBeNull();
+});
+
 test("copy buttons put a reply's text, and each code block's code, on the clipboard", async ({
   app,
   kbench,

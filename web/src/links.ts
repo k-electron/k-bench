@@ -226,6 +226,24 @@ export function tapOpensLink(
  */
 const PLAIN_TEXT_ADDRESS = /https?:\/\/[^\s"'!*(){}|\\^<>`]*[^\s"':,.!?{}|\\^~[\]`()<>]/g;
 
+/** A web address in a text, from `start` to just before `end`. */
+export interface AddressInText {
+  address: string;
+  start: number;
+  end: number;
+}
+
+/** The plain-text web addresses in `text` that can be Links, in order. */
+export function addressesIn(text: string): AddressInText[] {
+  return [...text.matchAll(PLAIN_TEXT_ADDRESS)]
+    .filter((match) => isLinkAddress(match[0]))
+    .map((match) => ({
+      address: match[0],
+      start: match.index,
+      end: match.index + match[0].length,
+    }));
+}
+
 /**
  * The plain-text Links on row `y` (1-based, in buffer lines) of `terminal`. An address whose
  * run of text reaches the last column is left out (why: `links.ts` in
