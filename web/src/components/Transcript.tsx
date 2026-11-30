@@ -104,6 +104,16 @@ export function Transcript({
   const notePlace = () => {
     if (scroller.current) place.current = placeIn(scroller.current);
   };
+
+  // After the turns before failed to load, any move up asks again: a scroll up, or a wheel
+  // or a drag up at the top, where nothing scrolls.
+  const { loadEarlier, earlierFailed } = pages;
+  const movedUp = () => {
+    if (earlierFailed) loadEarlier();
+  };
+  const lastTop = useRef(0);
+  const touchY = useRef<number | null>(null);
+
   const onScroll = () => {
     const element = scroller.current;
     if (!element) return;
@@ -113,6 +123,8 @@ export function Transcript({
     ) {
       return;
     }
+    if (element.scrollTop < lastTop.current) movedUp();
+    lastTop.current = element.scrollTop;
     // At the latest turn, it stays there; anywhere else, the reader's place is where it went.
     if (!(place.current.stuck && atBottom(element))) notePlace();
   };
@@ -135,7 +147,6 @@ export function Transcript({
   // Scrolling to within a screen of the top loads the turns before, until the first turn.
   // Observing again after each page checks again, in case the page added didn't fill it.
   const sentinel = useRef<HTMLDivElement>(null);
-  const { loadEarlier } = pages;
   useEffect(() => {
     const element = scroller.current;
     if (!element || !sentinel.current) return;
@@ -156,6 +167,11 @@ export function Transcript({
   else {
     body = (
       <div className="flex flex-col gap-4 px-4 py-3 pr-12">
+        {earlierFailed && (
+          <p role="status" className="text-center text-xs text-muted-foreground">
+            Earlier turns couldn't be loaded. Scroll up to try again.
+          </p>
+        )}
         {!pages.atStart && <div ref={sentinel} className="h-px shrink-0" />}
         {pages.turns.map((turn, index) => (
           // Keyed by place from the end, which earlier turns added above don't change.
@@ -199,8 +215,19 @@ export function Transcript({
         className="min-h-0 flex-1 overflow-y-auto [overflow-anchor:none]"
         onScroll={onScroll}
         onPointerDown={notePlace}
-        onWheel={notePlace}
+        onWheel={(event) => {
+          notePlace();
+          if (event.deltaY < 0) movedUp();
+        }}
         onKeyDown={notePlace}
+        onTouchStart={(event) => {
+          touchY.current = event.touches[0]?.clientY ?? null;
+        }}
+        onTouchMove={(event) => {
+          const y = event.touches[0]?.clientY;
+          if (touchY.current !== null && y !== undefined && y > touchY.current + 8)
+            movedUp();
+        }}
       >
         {body}
       </div>

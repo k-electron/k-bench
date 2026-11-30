@@ -18,27 +18,38 @@ export interface TranscriptPages {
   /** Whether the turns reach back to the conversation's start. */
   atStart: boolean;
   /**
+   * Whether the server couldn't be asked for the page before the turns, the last time it
+   * was. The turns stay shown, and `loadEarlier` asks again.
+   */
+  earlierFailed: boolean;
+  /**
    * Fetches the page before the turns and adds it above them, unless they reach the start or
    * it is already being fetched.
    */
   loadEarlier: () => void;
 }
 
-/** The turns fetched so far, and the cursor for the page before them. */
+/** The turns fetched so far, the cursor for the page before them, and if it failed. */
 interface Fetched {
   status: TranscriptPages["status"];
   turns: TranscriptTurn[];
   before: string | null;
+  earlierFailed: boolean;
 }
 
-const LOADING: Fetched = { status: "loading", turns: [], before: null };
+const LOADING: Fetched = {
+  status: "loading",
+  turns: [],
+  before: null,
+  earlierFailed: false,
+};
 
 /** What a page the server answered, or failed to, leaves to show. */
 function shown(page: TranscriptPage | undefined): Fetched {
-  if (page === undefined) return { status: "failed", turns: [], before: null };
+  if (page === undefined) return { ...LOADING, status: "failed" };
   return page.status === "ok"
-    ? { status: "ok", turns: page.turns, before: page.before }
-    : { status: page.status, turns: [], before: null };
+    ? { ...LOADING, status: "ok", turns: page.turns, before: page.before }
+    : { ...LOADING, status: page.status };
 }
 
 /**
@@ -58,7 +69,7 @@ export function useTranscriptPages(
 
   useEffect(() => {
     if (!available) {
-      setFetched({ status: "restart", turns: [], before: null });
+      setFetched({ ...LOADING, status: "restart" });
       return;
     }
     let current = true;
@@ -85,6 +96,8 @@ export function useTranscriptPages(
       // Unless the Transcript moved on meanwhile, to another Session or a reopen.
       setFetched((now) => {
         if (now.status !== "ok" || now.before !== before) return now;
+        // The server wasn't reached: the turns stay, to ask again.
+        if (page === undefined) return { ...now, earlierFailed: true };
         const earlier = shown(page);
         return earlier.status === "ok"
           ? { ...earlier, turns: [...earlier.turns, ...now.turns] }
@@ -98,6 +111,7 @@ export function useTranscriptPages(
     status: fetched.status,
     turns: fetched.turns,
     atStart: fetched.before === null,
+    earlierFailed: fetched.earlierFailed,
     loadEarlier,
   };
 }
