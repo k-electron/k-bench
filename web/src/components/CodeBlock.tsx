@@ -6,9 +6,10 @@ import { LinkedText } from "./LinkedText";
 /**
  * Code or a program's output in a Transcript, in the terminal's font with its line breaks
  * kept, scrolling sideways rather than wrapping, its web addresses Links, with a button that
- * copies it. `language`
- * names the code's language, when known: code in a language k-bench knows is highlighted
- * once the highlighter has loaded, and plain until then.
+ * copies it. `language` names the code's language, when known: code in a language k-bench
+ * knows is highlighted once the highlighter has loaded, and plain until then.
+ *
+ * Hand-built: shadcn/ui has no code block, and this one must draw the highlighter's tokens.
  */
 export function CodeBlock({ code, language }: { code: string; language?: string }) {
   const lines = useHighlighted(code, language);
