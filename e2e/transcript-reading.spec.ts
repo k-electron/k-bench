@@ -16,6 +16,12 @@ const REPLY = [
   "const answer = 42;",
   "```",
   "",
+  "> Run the made-up check:",
+  ">",
+  "> ```sh",
+  "> echo made-up-check",
+  "> ```",
+  "",
   `The made-up guide is at ${SITE}/guide and <b>not html</b> stays text.`,
 ].join("\n");
 
@@ -44,7 +50,7 @@ function colourOf(within: Locator, text: string): Promise<string> {
     );
 }
 
-test("a reply reads as Markdown, its code highlighted, with text that would be HTML shown as text", async ({
+test("a reply reads as Markdown, its code highlighted, even in a quote, with text that would be HTML shown as text", async ({
   app,
   kbench,
 }) => {
@@ -62,6 +68,13 @@ test("a reply reads as Markdown, its code highlighted, with text that would be H
     .poll(
       async () =>
         (await colourOf(transcript, "const")) !== (await colourOf(transcript, "answer")),
+    )
+    .toBe(true);
+  await expect
+    .poll(
+      async () =>
+        (await colourOf(transcript, "echo")) !==
+        (await colourOf(transcript, "made-up-check")),
     )
     .toBe(true);
 });
@@ -84,7 +97,7 @@ test("a plain click on a Link opens its address in a new browser tab; a file pat
   await expect(app.transcript("Prime")).toBeVisible();
 });
 
-test("copy buttons put a reply's text, and a code block's code, on the clipboard", async ({
+test("copy buttons put a reply's text, and each code block's code, on the clipboard", async ({
   app,
   kbench,
   context,
@@ -97,8 +110,12 @@ test("copy buttons put a reply's text, and a code block's code, on the clipboard
   await transcript.getByRole("button", { name: "Copy reply" }).click();
   await expect.poll(clipboard).toBe(REPLY);
 
-  await transcript.getByRole("button", { name: "Copy code" }).click();
+  const copyCode = transcript.getByRole("button", { name: "Copy code" });
+  await copyCode.first().click();
   await expect.poll(clipboard).toBe("const answer = 42;");
+  // The one in a quote too.
+  await copyCode.last().click();
+  await expect.poll(clipboard).toBe("echo made-up-check");
 });
 
 test("the highlighter loads only once a Transcript opens", async ({

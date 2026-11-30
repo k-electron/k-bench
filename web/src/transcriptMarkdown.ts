@@ -28,41 +28,40 @@ purify.addHook("afterSanitizeAttributes", (node) => {
   }
 });
 
-/** A piece of rendered Markdown: sanitised HTML, or a code block to draw as a `CodeBlock`. */
-export type MarkdownPart =
-  | { kind: "html"; html: string }
-  | { kind: "code"; code: string; language?: string };
+/** A code block in rendered Markdown, to draw as a `CodeBlock`. */
+export interface MarkdownCode {
+  code: string;
+  language?: string;
+}
 
 /**
- * `text` as Markdown, in order. Each code block at the top level is its own part, so it gets
- * highlighting and a copy button; one nested in a list or quote stays plain, inside the HTML.
+ * Rendered Markdown: sanitised HTML, holding an empty `data-code-block` element where each
+ * code block goes, numbered by its place in `code`.
  */
-export function renderMarkdown(text: string): MarkdownPart[] {
-  const env = {};
-  const tokens = markdown.parse(text, env);
-  const parts: MarkdownPart[] = [];
-  let from = 0;
-  const flush = (to: number) => {
-    if (to > from) {
-      const html = markdown.renderer.render(
-        tokens.slice(from, to),
-        markdown.options,
-        env,
-      );
-      parts.push({ kind: "html", html: purify.sanitize(html) });
-    }
-  };
-  tokens.forEach((token, at) => {
-    if (token.type !== "fence" || token.level !== 0) return;
-    flush(at);
-    const language = token.info.trim().split(/\s+/)[0];
-    parts.push({
-      kind: "code",
-      code: token.content.replace(/\n$/, ""),
-      language: language || undefined,
-    });
-    from = at + 1;
+export interface RenderedMarkdown {
+  html: string;
+  code: MarkdownCode[];
+}
+
+/** What rendering collects as it goes: the code blocks, in order. */
+type Collected = { code: MarkdownCode[] };
+
+// Each code block, wherever it is (a list, a quote), is left to `CodeBlock`, so it gets
+// highlighting and a copy button.
+markdown.renderer.rules.fence = (tokens, at, _options, env) => {
+  const { code } = env as Collected;
+  const token = tokens[at];
+  const language = token?.info.trim().split(/\s+/)[0];
+  code.push({
+    code: token?.content.replace(/\n$/, "") ?? "",
+    language: language || undefined,
   });
-  flush(tokens.length);
-  return parts;
+  return `<div data-code-block="${code.length - 1}"></div>\n`;
+};
+
+/** `text` as Markdown. */
+export function renderMarkdown(text: string): RenderedMarkdown {
+  const collected: Collected = { code: [] };
+  const html = purify.sanitize(markdown.render(text, collected));
+  return { html, code: collected.code };
 }

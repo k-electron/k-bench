@@ -119,7 +119,7 @@
   & :where(h2) {
     @apply text-base;
   }
-  & :where(p, ul, ol, blockquote, table, pre) {
+  & :where(p, ul, ol, blockquote, table, pre, [data-code-block]) {
     @apply my-2 first:mt-0 last:mb-0;
   }
   & :where(ul) {
