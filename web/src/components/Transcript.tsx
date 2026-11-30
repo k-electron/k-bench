@@ -21,7 +21,7 @@ const NOTICES: Record<Exclude<TranscriptPages["status"], "ok" | "loading">, stri
 /**
  * A Claude Session's Transcript, over its terminal: it fills the nearest positioned element
  * around it, which is exactly the terminal's area, and follows its size. The terminal stays
- * underneath, unchanged. It takes the keyboard as it opens, and Esc, its ✕ or the control
+ * underneath, paused by the caller. It takes the keyboard as it opens, and Esc, its ✕ or the control
  * that opened it closes it (`onClose`), handing the keyboard back to the terminal.
  */
 export function Transcript({

@@ -6,7 +6,7 @@ import type { SessionKind } from "../../../src/shared/state-protocol.ts";
 import { clicksOpenLinks, plainTextLinks, tapOpensLink } from "../links";
 import { type MirroredField, mirrorTypedLine } from "../mirroredField";
 import { useSmartTypingChoice, useSmartTypingOffered } from "../smartTyping";
-import { createTerminalConnection } from "../terminalConnection";
+import { createTerminalConnection, type TerminalConnection } from "../terminalConnection";
 import { applyArmedCtrl, KEYS, registerTerminal } from "../terminalInput";
 import {
   TERMINAL_FONT_FAMILY,
@@ -144,13 +144,15 @@ function shiftEnterStartsNewLine(element: HTMLElement, newLine: () => void): () 
 /**
  * xterm.js attached to one Session through a `TerminalConnection`, which owns the WebSocket
  * and reconnects by itself with backoff. This fits the terminal to its container, plugs its
- * input and size into the connection, writes the output, and shows "reconnecting…".
+ * input and size into the connection, writes the output, and shows "reconnecting…". While
+ * paused it has no connection, and xterm.js keeps its screen until the next one redraws it.
  */
 export function TerminalView({
   sessionId,
   kind,
   focused,
   takesFocus = true,
+  paused = false,
 }: {
   sessionId: string;
   /** What the Session runs; it chooses the keyboard's settings for Smart typing. */
@@ -162,6 +164,11 @@ export function TerminalView({
    * there focus raises the on-screen keyboard, which only the owner's tap should do.
    */
   takesFocus?: boolean;
+  /**
+   * Whether to let go of the Session for now (a Transcript covers the terminal), so it isn't
+   * viewed and its Bell can be raised. Unpausing attaches again, which clears the Bell.
+   */
+  paused?: boolean;
 }) {
   const container = useRef<HTMLDivElement>(null);
   const [reconnecting, setReconnecting] = useState(false);
@@ -180,6 +187,10 @@ export function TerminalView({
   const chosen = useSmartTypingChoice(sessionId);
   const smartTyping = offered && chosen;
   const typedLine = useRef<MirroredField>(null);
+  const pausedRef = useRef(paused);
+  pausedRef.current = paused;
+  // Lets go of the Session, or attaches again, for the terminal open now.
+  const connectionRef = useRef<{ pause(): void; resume(): void }>(null);
 
   useEffect(() => {
     if (focused && takesFocus) terminalRef.current?.focus();
@@ -252,27 +263,50 @@ export function TerminalView({
         (point) => phoneRef.current && tapOpensLink(terminal, point),
       );
 
-      const connection = createTerminalConnection({
-        sessionId,
-        size: { cols: terminal.cols, rows: terminal.rows },
-        openSocket: (path) => new WebSocket(terminalUrl(path)),
-        wake: retryWhenAwake,
-      });
-      const subscription = connection.subscribe({
-        output: (bytes) => terminal.write(bytes),
-        reconnecting: (on) => {
-          setReconnecting(on);
-          typedLine.current?.clear(); // a fresh line for the keyboard
-          if (!on) terminal.reset(); // tmux is about to redraw the whole screen
-        },
-      });
+      let connection: TerminalConnection | undefined;
+      let subscription: (() => void) | undefined;
+      // `redraw`: the screen still shows what an earlier connection drew, which tmux's
+      // redraw on attach replaces once it arrives.
+      const connect = (redraw: boolean) => {
+        if (connection) return;
+        let stale = redraw;
+        connection = createTerminalConnection({
+          sessionId,
+          size: { cols: terminal.cols, rows: terminal.rows },
+          openSocket: (path) => new WebSocket(terminalUrl(path)),
+          wake: retryWhenAwake,
+        });
+        subscription = connection.subscribe({
+          output: (bytes) => {
+            if (stale) terminal.reset();
+            stale = false;
+            terminal.write(bytes);
+          },
+          reconnecting: (on) => {
+            setReconnecting(on);
+            typedLine.current?.clear(); // a fresh line for the keyboard
+            if (!on) terminal.reset(); // tmux is about to redraw the whole screen
+          },
+        });
+      };
+      const disconnect = () => {
+        subscription?.();
+        connection?.close();
+        connection = undefined;
+        subscription = undefined;
+        setReconnecting(false);
+        typedLine.current?.clear();
+      };
+      connectionRef.current = { pause: disconnect, resume: () => connect(true) };
+      if (!pausedRef.current) connect(false);
 
       // An armed Ctrl is for the owner's next key, so the terminal's own answers pass it by.
+      // While paused nothing reaches the Session.
       const input = onTerminalInput(terminal, (data, automatic) =>
-        connection.input(automatic ? data : applyArmedCtrl(data), automatic),
+        connection?.input(automatic ? data : applyArmedCtrl(data), automatic),
       );
       const resized = terminal.onResize(({ cols, rows }) =>
-        connection.resize(cols, rows),
+        connection?.resize(cols, rows),
       );
       const observer = new ResizeObserver(() => fit.fit());
       observer.observe(element);
@@ -282,6 +316,7 @@ export function TerminalView({
 
       return () => {
         terminalRef.current = null;
+        connectionRef.current = null;
         setTerminal(null);
         observer.disconnect();
         input.dispose();
@@ -293,12 +328,17 @@ export function TerminalView({
         stopShiftEnter();
         stopTouchScroll();
         reports.dispose();
-        subscription();
-        connection.close();
+        disconnect();
         terminal.dispose();
       };
     }
   }, [sessionId]);
+
+  useEffect(() => {
+    if (!terminal) return;
+    if (paused) connectionRef.current?.pause();
+    else connectionRef.current?.resume();
+  }, [terminal, paused]);
 
   // Smart typing takes over the terminal's hidden field; a new terminal (the Session
   // changed) starts with a fresh one.
