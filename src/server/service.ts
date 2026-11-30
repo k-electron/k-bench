@@ -14,11 +14,13 @@ import type {
   SessionRole,
   State,
 } from "../shared/state-protocol.ts";
+import type { TranscriptPage } from "../shared/transcript-protocol.ts";
 import type { ClaudeLaunch } from "./claude.ts";
 import { availableName } from "./naming.ts";
 import { Reconciler } from "./reconciler.ts";
 import type { Store } from "./store.ts";
 import { type LiveSession, nowInSeconds, type TmuxDriver } from "./tmux.ts";
+import { readTranscriptPage } from "./transcript.ts";
 
 /**
  * A failure the HTTP layer maps to a status code. `details` go into the response body
@@ -498,6 +500,7 @@ export class Service {
           bell: live.get(session.id)?.bell ?? false,
           activity: activityOf(session, live.get(session.id)),
           report: reports.get(session.id) ?? null,
+          transcript: session.kind === "claude" && session.transcriptPath !== null,
         })),
         rightPane: this.rightPane(workspace.id),
       })),
@@ -572,6 +575,20 @@ export class Service {
             },
       ),
     );
+  }
+
+  /**
+   * The latest page of a Session's Transcript, read from the conversation's file its Claude
+   * Code reported, or why there is none. Reconciles first, so a conversation the Session
+   * moved to a moment ago is the one read.
+   */
+  async transcriptPage(sessionId: string): Promise<TranscriptPage> {
+    await this.reconciler.reconcile();
+    const session = this.store.getSession(sessionId);
+    if (!session) throw new ServiceError("not_found", "Unknown Session");
+    if (session.kind === "shell") return { status: "shell" };
+    if (session.transcriptPath === null) return { status: "restart" };
+    return readTranscriptPage(session.transcriptPath);
   }
 
   /** Whether the terminal WebSocket has a shell to attach to: a known Session that is running. */

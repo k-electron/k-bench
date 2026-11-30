@@ -1,0 +1,117 @@
+import { describe, expect, it } from "vitest";
+import type { TranscriptPage } from "../src/shared/transcript-protocol.ts";
+import { bootWithWorkspace as boot } from "./harness/boot.ts";
+import {
+  fakeClaudeConversation,
+  misnameTranscriptPath,
+  omitTranscriptPath,
+  writeReadyMadeTranscript,
+} from "./harness/fake-claude.ts";
+import type { TestServer } from "./harness/instance.ts";
+import type { TerminalClient } from "./harness/terminal.ts";
+
+// The Transcript route reads the Claude conversation a Claude Session runs now, through the
+// path its Claude Code reported, and answers every case it can't show with a notice.
+
+async function transcript(
+  server: TestServer,
+  sessionId: string,
+): Promise<TranscriptPage> {
+  const response = await server.request(`/api/sessions/${sessionId}/transcript`);
+  expect(response.status).toBe(200);
+  return (await response.json()) as TranscriptPage;
+}
+
+/** A Claude Session whose fake Claude Code has started and reported its conversation. */
+async function startedClaude(server: TestServer, workspaceId: string) {
+  const claude = await server.createClaudeSession(workspaceId);
+  const terminal = await server.openTerminal(claude.id);
+  await terminal.waitForOutput("claude-stub conversation:");
+  return { claude, terminal };
+}
+
+async function say(terminal: TerminalClient, message: string): Promise<void> {
+  terminal.run(message);
+  await terminal.waitForOutput(`claude-stub heard: ${message}`);
+}
+
+describe("The Transcript route", () => {
+  it("answers the latest turns of the conversation, the owner's messages and Claude's replies", async () => {
+    const { server, workspace } = await boot();
+    const { claude, terminal } = await startedClaude(server, workspace.id);
+    await writeReadyMadeTranscript(terminal, "basic");
+    await say(terminal, "what is left to do");
+
+    const page = await transcript(server, claude.id);
+
+    if (page.status !== "ok") throw new Error(`answered ${page.status}`);
+    const last = page.turns.at(-1)?.items;
+    expect(last).toEqual([
+      { kind: "prompt", text: "what is left to do" },
+      { kind: "reply", text: "Made-up reply to: what is left to do" },
+    ]);
+    const prompts = page.turns.flatMap((turn) =>
+      turn.items.filter((item) => item.kind === "prompt").map((item) => item.text),
+    );
+    expect(prompts).toEqual([
+      "Please tidy the made-up notes.",
+      "And the second list?",
+      "what is left to do",
+    ]);
+    // Bookkeeping, however long its line, is hidden; an entry type k-bench doesn't know shows raw.
+    const raw = page.turns.flatMap((turn) => turn.items.filter((i) => i.kind === "raw"));
+    expect(raw).toHaveLength(1);
+    expect(raw[0]).toMatchObject({ json: expect.stringContaining("kb-unknown-entry") });
+  });
+
+  it("answers a conversation with no messages yet with no turns", async () => {
+    const { server, workspace } = await boot();
+    const { claude } = await startedClaude(server, workspace.id);
+
+    expect(await transcript(server, claude.id)).toEqual({
+      status: "ok",
+      turns: [],
+      before: null,
+    });
+  });
+
+  it("answers a shell with its notice", async () => {
+    const { server, workspace } = await boot();
+    const shell = await server.createSession(workspace.id);
+
+    expect(await transcript(server, shell.id)).toEqual({ status: "shell" });
+  });
+
+  it("asks for a restart when Claude Code reported no transcript, and reads it after one", async () => {
+    const { instance, server, workspace } = await boot();
+    omitTranscriptPath(instance.config.claudeProgram);
+    const { claude, terminal } = await startedClaude(server, workspace.id);
+    await say(terminal, "a message before the upgrade");
+
+    expect(await transcript(server, claude.id)).toEqual({ status: "restart" });
+
+    omitTranscriptPath(instance.config.claudeProgram, false);
+    terminal.run("exit 0");
+    await terminal.waitForEnded();
+    expect((await server.post(`/api/sessions/${claude.id}/restart`)).status).toBe(200);
+    await (await server.openTerminal(claude.id)).waitForOutput(
+      "claude-stub conversation:",
+    );
+
+    const page = await transcript(server, claude.id);
+    if (page.status !== "ok") throw new Error(`answered ${page.status}`);
+    expect(page.turns[0]?.items[0]).toEqual({
+      kind: "prompt",
+      text: "a message before the upgrade",
+    });
+  });
+
+  it("doesn't follow a reported transcript that isn't named for the conversation", async () => {
+    const { instance, server, workspace } = await boot();
+    misnameTranscriptPath(instance.config.claudeProgram);
+    const { claude, terminal } = await startedClaude(server, workspace.id);
+    expect(fakeClaudeConversation(terminal)).toBeDefined();
+
+    expect(await transcript(server, claude.id)).toEqual({ status: "restart" });
+  });
+});

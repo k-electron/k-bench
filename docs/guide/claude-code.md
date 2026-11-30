@@ -2,7 +2,7 @@
 
 k-bench launches Claude Code for you and resumes it when you restart. Every Workspace comes with two Claude Sessions, the Prime and the Worker, and you can launch more from the New Claude dialog.
 
-k-bench starts and resumes Claude Code with its documented command-line flags, and adds silent hooks so it knows which Claude conversation a Session is in (see [Restarting resumes the conversation](#restarting-resumes-the-conversation)) and [what it is doing](#see-what-a-claude-session-is-doing), wraps your status line to read [your Usage limits](#see-your-usage-limits), and starts it in [the dark theme](#claude-sessions-use-the-dark-theme). It changes nothing else. A Claude Session is the real Claude Code in a real terminal, started in the Workspace's folder through your own login shell, so your PATH, your `claude` install, your `~/.claude` settings, slash commands, skills and hooks are the same as in a terminal on your Mac.
+k-bench starts and resumes Claude Code with its documented command-line flags, and adds silent hooks so it knows which Claude conversation a Session is in (see [Restarting resumes the conversation](#restarting-resumes-the-conversation) and [its Transcript](#read-a-claude-sessions-transcript)) and [what it is doing](#see-what-a-claude-session-is-doing), wraps your status line to read [your Usage limits](#see-your-usage-limits), and starts it in [the dark theme](#claude-sessions-use-the-dark-theme). It changes nothing else. A Claude Session is the real Claude Code in a real terminal, started in the Workspace's folder through your own login shell, so your PATH, your `claude` install, your `~/.claude` settings, slash commands, skills and hooks are the same as in a terminal on your Mac.
 
 ## The Prime plans and the Worker builds
 
@@ -105,6 +105,15 @@ The top bar shows the Model of the Claude Session it names, the one Claude Code 
 Context used follows the Claude conversation, not the Session. When you start a new conversation in the Session, with `/clear` for example, it empties until Claude Code reports the new conversation's share. A Stopped Claude Session keeps its last figures, greyed: restarting it resumes the same conversation, so they still hold. The last figures are [kept on your Mac](using-k-bench.md#what-is-kept-where), so a reload, another Device or a restart of k-bench shows them at once, even for a Session that stopped while k-bench was down, and they go when you delete the Session.
 
 Each Claude Session's row in the expanded sidebar, and in the Phone layout's drawer, shows its Context used as a ring too. In the sidebar the ring is too small for a number, so hover or focus it for the share, Model and tokens.
+
+## Read a Claude Session's Transcript
+
+A Claude Session's Transcript shows its Claude conversation in a form made for reading, over its terminal. Open it from its Pane's label bar. Esc closes it while it has the keyboard, and an Esc you press in the terminal still goes to Claude Code.
+
+- **It is a snapshot.** It shows the conversation as it was when you opened it, starting from the latest turns. Close and reopen it to see newer ones. Claude Code writes its transcript a moment behind the screen, so one opened mid-turn can lag the terminal slightly.
+- **It shows only the conversation running now.** After a `/clear` or a `/resume`, it shows the new conversation, not the one before.
+- **It is read from Claude Code's own transcript** on your Mac, the file the conversation hook names, so k-bench keeps no copy and nothing about it on your Devices.
+- **Claude Sessions started before your upgrade need a restart.** Until then, their Transcript asks you to restart the Session, because the hook that names the file only arrives with a new launch.
 
 ## Typing `claude` in an ordinary Session
 

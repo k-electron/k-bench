@@ -18,6 +18,11 @@
 # and `|` is a list of exact names, and anything else is an unanchored regular expression.
 # An `ignore-settings` file beside it makes it ignore --settings, as Claude Code does when
 # hooks can't run. It prints `claude-stub conversation: <id>` once the hooks have run.
+# Each conversation's transcript is `conversations/<id>.jsonl`, in Claude Code's shape, and
+# SessionStart's `transcript_path` names it. A `no-transcript-path` file beside the stub
+# leaves `transcript_path` out, as Claude Code did before it had one, and a
+# `misnamed-transcript-path` file makes it name a file not named for the conversation. Both
+# are looked for each time SessionStart runs.
 # Then it reads lines the way Claude Code reads messages. Each command runs its hooks before
 # it prints its line, so the line says they have run:
 #   exit N          quits with status N
@@ -40,13 +45,21 @@
 #   print N         prints a `claude-stub printing` line every quarter second for N seconds,
 #                   then `claude-stub printed`, running no hooks: a tool's output in a turn,
 #                   or one of the redraws Claude Code makes now and then between turns
+#   transcript SECTION
+#                   appends one section of a made-up ready-made transcript to the
+#                   conversation's file, which saves it, then prints `claude-stub wrote
+#                   transcript SECTION`. Sections: `basic`, two short turns with a long
+#                   bookkeeping line and an entry type k-bench doesn't know
 #   (other)         is a message, one whole turn: UserPromptSubmit runs, the conversation is
-#                   saved, as Claude Code does once the first message is sent, the stub
-#                   answers "claude-stub heard: <message>", and Stop runs
+#                   saved, as Claude Code does once the first message is sent, with the
+#                   message and a made-up reply ("Made-up reply to: <message>") appended to
+#                   its transcript, the stub answers "claude-stub heard: <message>", and Stop
+#                   runs
 # It fails as Claude Code does: --resume of a conversation it never saved, and --session-id
 # of one it did save, each exit 1.
 
-here=$(dirname "$0")
+# Absolute, as Claude Code's `transcript_path` is.
+here=$(cd "$(dirname "$0")" && pwd)
 saved="$here/conversations"
 mkdir -p "$saved"
 
@@ -126,8 +139,53 @@ run_hooks() {
 
 # Claude Code's SessionStart, with the source in $1.
 session_start() {
+  transcript="$saved/$id.jsonl"
+  [ -e "$here/misnamed-transcript-path" ] && transcript="$saved/not-this-conversation.jsonl"
+  field=$(printf ',"transcript_path":"%s"' "$transcript")
+  [ -e "$here/no-transcript-path" ] && field=
   run_hooks SessionStart \
-    "$(printf '{"session_id":"%s","hook_event_name":"SessionStart","source":"%s"}' "$id" "$1")"
+    "$(printf '{"session_id":"%s"%s,"hook_event_name":"SessionStart","source":"%s"}' "$id" "$field" "$1")"
+}
+
+# $1 as the inside of a JSON string: backslashes and quotes escaped.
+json_text() {
+  printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'
+}
+
+# Appends the lines $@ to the conversation's transcript, each ending in a newline, as Claude
+# Code writes them. The first line written saves the conversation.
+record() {
+  printf '%s\n' "$@" >>"$saved/$id.jsonl"
+}
+
+# The owner's message $1, as Claude Code records it.
+user_entry() {
+  printf '{"type":"user","uuid":"%s","parentUuid":null,"isSidechain":false,"sessionId":"%s","userType":"external","origin":{"kind":"human"},"message":{"role":"user","content":"%s"}}' \
+    "$(uuidgen | tr 'A-Z' 'a-z')" "$id" "$(json_text "$1")"
+}
+
+# Claude's text $1, as Claude Code records it: one content block per line.
+assistant_entry() {
+  printf '{"type":"assistant","uuid":"%s","parentUuid":null,"isSidechain":false,"sessionId":"%s","message":{"id":"msg_stub","role":"assistant","type":"message","model":"claude-stub","content":[{"type":"text","text":"%s"}],"stop_reason":"end_turn"}}' \
+    "$(uuidgen | tr 'A-Z' 'a-z')" "$id" "$(json_text "$1")"
+}
+
+# The ready-made transcript, in sections that each append on their own (`transcript
+# SECTION`), so each test writes only what it reads. All of it is made up: no real names,
+# hosts, paths or logins.
+
+# Two short turns, with bookkeeping between them, one line of it longer than the
+# Transcript reader reads at a time, and an entry type k-bench doesn't know.
+write_section_basic() {
+  record \
+    "$(user_entry "Please tidy the made-up notes.")" \
+    "$(assistant_entry "Tidied the made-up notes.")" \
+    "$(printf '{"type":"file-history-snapshot","messageId":"m-1","snapshot":{"padding":"%s"},"isSnapshotUpdate":false}' \
+      "$(head -c 70000 /dev/zero | tr '\0' x)")" \
+    '{"type":"ai-title","aiTitle":"Made-up title"}' \
+    "$(user_entry "And the second list?")" \
+    "$(assistant_entry "The second list is tidy too.")" \
+    '{"type":"kb-unknown-entry","uuid":"x-1","parentUuid":null,"something":42}'
 }
 
 # Claude Code's UserPromptSubmit, for the message in $1.
@@ -153,11 +211,11 @@ tool_event() {
       "$id" "$1" "$2" "$agent")" "$2"
 }
 
-if [ -n "$resume" ] && [ ! -e "$saved/$resume" ]; then
+if [ -n "$resume" ] && [ ! -e "$saved/$resume.jsonl" ]; then
   echo "No conversation found with session ID: $resume"
   exit 1
 fi
-if [ -n "$fresh" ] && [ -e "$saved/$fresh" ]; then
+if [ -n "$fresh" ] && [ -e "$saved/$fresh.jsonl" ]; then
   echo "Session ID $fresh is already in use."
   exit 1
 fi
@@ -177,7 +235,7 @@ while IFS= read -r line; do
       ;;
     think)
       prompt_submit "$line"
-      : >"$saved/$id"
+      record "$(user_entry "$line")"
       tool_event PreToolUse Bash
       echo "claude-stub thinking"
       ;;
@@ -212,6 +270,11 @@ while IFS= read -r line; do
       [ -n "$command" ] && output=$(printf '%s' "${line#statusline }" | sh -c "$command")
       echo "claude-stub statusline: $output"
       ;;
+    "transcript "*)
+      section=${line#transcript }
+      "write_section_$section"
+      echo "claude-stub wrote transcript $section"
+      ;;
     "print "*)
       end=$(($(date +%s) + ${line#print }))
       while [ "$(date +%s)" -lt "$end" ]; do
@@ -222,7 +285,7 @@ while IFS= read -r line; do
       ;;
     *)
       prompt_submit "$line"
-      : >"$saved/$id"
+      record "$(user_entry "$line")" "$(assistant_entry "Made-up reply to: $line")"
       echo "claude-stub heard: $line"
       turn_stop
       ;;

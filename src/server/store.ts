@@ -125,6 +125,9 @@ const MIGRATIONS: Array<string | ((db: DatabaseSync) => void)> = [
   // The Claude conversation a Claude Session's last report was made on, null until a report
   // names one: Context used belongs to the conversation, so a new one starts it afresh.
   "ALTER TABLE claude_reports ADD COLUMN conversation_id TEXT",
+  // The transcript file Claude Code reported for a Claude Session's conversation, null until
+  // its hook reports one (a Claude Session launched before this never does).
+  "ALTER TABLE sessions ADD COLUMN transcript_path TEXT",
 ];
 
 /** In `setClaudeReport`'s upsert: the report names another conversation than the last did. */
@@ -199,6 +202,11 @@ export interface SessionRow {
   role: SessionRole | null;
   /** The Claude conversation a Claude Session runs; null for a shell Session. */
   conversationId: string | null;
+  /**
+   * The transcript file of that conversation, as Claude Code reported it with the
+   * conversation; null for a shell, and until Claude Code reports one.
+   */
+  transcriptPath: string | null;
   /** The Launch options a Claude Session was created with; null for a shell Session. */
   launchOptions: LaunchOptions | null;
 }
@@ -349,7 +357,8 @@ export class Store {
     const rows = this.db
       .prepare(
         `SELECT id, workspace_id AS workspaceId, name, kind, role,
-                conversation_id AS conversationId, launch_options AS launchOptions
+                conversation_id AS conversationId, transcript_path AS transcriptPath,
+                launch_options AS launchOptions
          FROM sessions WHERE workspace_id = ?
          ORDER BY CASE role WHEN 'prime' THEN 0 WHEN 'worker' THEN 1 ELSE 2 END,
                   position, rowid`,
@@ -362,7 +371,7 @@ export class Store {
     const row = this.db
       .prepare(
         `SELECT s.id, s.workspace_id AS workspaceId, s.name, s.kind, s.role,
-                s.conversation_id AS conversationId,
+                s.conversation_id AS conversationId, s.transcript_path AS transcriptPath,
                 s.launch_options AS launchOptions, w.folder
          FROM sessions s JOIN workspaces w ON w.id = s.workspace_id WHERE s.id = ?`,
       )
@@ -499,16 +508,22 @@ export class Store {
   }
 
   /**
-   * Records the Claude conversation a Claude Session is now on, in place: no history is kept.
-   * A shell Session, or one not stored yet, is left alone.
+   * Records the Claude conversation a Claude Session is now on, with its transcript file or
+   * null, in place: no history is kept. The two always change together, so a path never
+   * outlives its conversation. A shell Session, or one not stored yet, is left alone.
    */
-  setConversationId(id: string, conversationId: string): void {
+  setConversation(
+    id: string,
+    conversationId: string,
+    transcriptPath: string | null,
+  ): void {
     this.db
       .prepare(
-        `UPDATE sessions SET conversation_id = ?
-         WHERE id = ? AND kind = 'claude' AND conversation_id IS NOT ?`,
+        `UPDATE sessions SET conversation_id = ?, transcript_path = ?
+         WHERE id = ? AND kind = 'claude'
+           AND (conversation_id IS NOT ? OR transcript_path IS NOT ?)`,
       )
-      .run(conversationId, id, conversationId);
+      .run(conversationId, transcriptPath, id, conversationId, transcriptPath);
   }
 
   /** What the Workspace's right Pane holds: the Worker and no tabs until it is set. */
@@ -584,6 +599,7 @@ export class Store {
       kind,
       role,
       conversationId,
+      transcriptPath: null,
       launchOptions,
     };
   }

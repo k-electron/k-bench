@@ -187,6 +187,9 @@ export function createApp(
   app.post("/api/sessions/:id/restart", async (c) =>
     c.json(await service.restartSession(c.req.param("id"))),
   );
+  app.get("/api/sessions/:id/transcript", async (c) =>
+    c.json(await service.transcriptPage(c.req.param("id"))),
+  );
 
   // Last, so it only answers what the API did not.
   if (options.webDir) mountStatic(app, options.webDir);

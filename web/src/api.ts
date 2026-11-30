@@ -2,6 +2,10 @@
 
 import type { LaunchOptions } from "../../src/shared/launch-options.ts";
 import { type RightPaneState, revisionOf } from "../../src/shared/state-protocol.ts";
+import {
+  type TranscriptPage,
+  transcriptPath,
+} from "../../src/shared/transcript-protocol.ts";
 
 export interface DirectoryListing {
   path: string;
@@ -135,4 +139,10 @@ export const api = {
     send<void>("PUT", `/api/workspaces/${workspaceId}/sessions/order`, { ids }),
   restartSession: (sessionId: string) =>
     send<{ id: string; name: string }>("POST", `/api/sessions/${sessionId}/restart`, {}),
+  /**
+   * A page of a Session's Transcript: the latest, or the one `before` the cursor an earlier
+   * page gave. Every notice is an answer, not a failure.
+   */
+  transcript: (sessionId: string, before?: string) =>
+    get<TranscriptPage>(transcriptPath(sessionId, before)),
 };

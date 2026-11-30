@@ -13,6 +13,7 @@ import {
   claudeCommand,
   READINGS_CHANNEL,
   type StatusLineSetup,
+  TRANSCRIPT_OPTION,
 } from "./claude.ts";
 
 /** How Claude Code is launched on this Host: its program, and its status line's folders. */
@@ -57,6 +58,11 @@ export interface LiveSession {
    * wrote it (`CONVERSATION_OPTION`): unchecked, and empty until the hook has run.
    */
   conversation: string;
+  /**
+   * For a Claude Session, the transcript file Claude Code reported with that conversation
+   * (`TRANSCRIPT_OPTION`): unchecked, and empty when it reported none.
+   */
+  transcript: string;
 }
 
 const ACTIVITIES: readonly SessionActivity[] = ["working", "waiting", "idle"];
@@ -368,8 +374,9 @@ export class TmuxDriver {
       stdout = await this.run([
         "list-sessions",
         "-F",
-        // The conversation goes last: it is read as the rest of the line.
-        `#{session_name}\t#{pane_id}\t#{${BELL_OPTION}}\t#{${ACTIVITY_OPTION}}\t#{${ACTIVITY_AT_OPTION}}\t#{window_activity}\t#{${CONVERSATION_OPTION}}`,
+        // The transcript goes last: it is read as the rest of the line, as a path can hold a
+        // tab. A conversation ID worth keeping can't.
+        `#{session_name}\t#{pane_id}\t#{${BELL_OPTION}}\t#{${ACTIVITY_OPTION}}\t#{${ACTIVITY_AT_OPTION}}\t#{window_activity}\t#{${CONVERSATION_OPTION}}\t#{${TRANSCRIPT_OPTION}}`,
       ]);
     } catch (error) {
       if (isNoServer(error)) return [];
@@ -386,7 +393,8 @@ export class TmuxDriver {
           activity = "",
           at = "",
           output = "",
-          ...conversation
+          conversation = "",
+          ...transcript
         ] = line.split("\t");
         return {
           id: name.slice(PREFIX.length),
@@ -394,7 +402,8 @@ export class TmuxDriver {
           bell: bell !== "",
           activity: activityOf(activity),
           lastChange: Math.max(Number(at) || 0, Number(output) || 0),
-          conversation: conversation.join("\t"),
+          conversation,
+          transcript: transcript.join("\t"),
         };
       });
   }
