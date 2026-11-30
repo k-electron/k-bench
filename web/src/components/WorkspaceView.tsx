@@ -1,12 +1,16 @@
+import { ScrollTextIcon } from "lucide-react";
 import { type ReactNode, useRef, useState } from "react";
 import type { SessionState, WorkspaceState } from "../../../src/shared/state-protocol.ts";
+import { closeTranscript, toggleTranscript, useTranscriptOpen } from "../transcriptView";
 import type { PaneContent, Side, WorkspaceView as View } from "../workspaceView";
 import { ContextUsedMeter } from "./ContextUsedMeter";
+import { IconButton } from "./IconButton";
 import { MissingPane } from "./MissingPane";
 import { Pane } from "./Pane";
 import { RightPaneTabs } from "./RightPaneTabs";
 import { SessionIcon } from "./SessionIcon";
 import { SessionMarker } from "./SessionMarker";
+import { Transcript } from "./Transcript";
 import { Button } from "./ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
 
@@ -73,6 +77,7 @@ export function SessionBody({
   workspaces,
   focused,
   takesFocus,
+  paused,
   starting,
 }: {
   session: SessionState;
@@ -84,6 +89,11 @@ export function SessionBody({
   focused: boolean;
   /** Passed to `TerminalView`. */
   takesFocus?: boolean;
+  /**
+   * Its Transcript covers the terminal, which then lets go of the Session: reading the
+   * Transcript isn't viewing the Session, so its Bell can be raised.
+   */
+  paused?: boolean;
   /** The Workspace is being opened, which starts its Prime and Worker. */
   starting: boolean;
 }) {
@@ -97,12 +107,30 @@ export function SessionBody({
       session={session}
       focused={focused}
       takesFocus={takesFocus}
+      paused={paused}
       starting={waiting}
     />
   );
 }
 
-/** The bar naming what a Pane shows, with its Session's Context used ring at the right end. */
+/** A label bar's toggle that opens its Pane's Transcript over the terminal, and closes it. */
+function TranscriptToggle({ open, onToggle }: { open: boolean; onToggle: () => void }) {
+  return (
+    <IconButton
+      label="Transcript"
+      aria-pressed={open}
+      className="aria-pressed:bg-accent aria-pressed:text-foreground"
+      onClick={onToggle}
+    >
+      <ScrollTextIcon />
+    </IconButton>
+  );
+}
+
+/**
+ * The bar naming what a Pane shows, with its Session's Transcript toggle and Context used
+ * ring at the right end.
+ */
 function LabelBar({ children }: { children: ReactNode }) {
   return (
     <div className="flex h-9 shrink-0 items-center gap-2 border-b px-2 text-xs">
@@ -128,6 +156,18 @@ export function WorkspaceView({
   const dragFrom = useRef(view.ratio);
   const [dragging, setDragging] = useState(false);
 
+  // A Pane shut to its Rail shows no Session, so its Transcript closes with it.
+  const shownIn = (side: Side) => {
+    const content = view[side];
+    return content.kind === "session" && view.shut !== side
+      ? content.session.id
+      : undefined;
+  };
+  const transcriptOpen: Record<Side, boolean> = {
+    left: useTranscriptOpen("left", shownIn("left")),
+    right: useTranscriptOpen("right", shownIn("right")),
+  };
+
   const { workspace } = view;
   if (!workspace) {
     return (
@@ -142,7 +182,9 @@ export function WorkspaceView({
       session={session}
       workspace={workspace}
       workspaces={workspaces}
-      focused={view.focusedTerminal === side}
+      // An open Transcript has the keyboard; the terminal takes it back as it closes.
+      focused={view.focusedTerminal === side && !transcriptOpen[side]}
+      paused={transcriptOpen[side]}
       starting={view.starting}
     />
   );
@@ -168,17 +210,30 @@ export function WorkspaceView({
           <LabelBar>
             {label}
             {content.kind === "session" && (
-              <ContextUsedMeter
-                session={content.session}
-                variant="ring"
-                tooltip
-                ringSize={28}
-                className="ml-auto"
-              />
+              <div className="ml-auto flex items-center gap-1">
+                {content.session.kind === "claude" && (
+                  <TranscriptToggle
+                    open={transcriptOpen[side]}
+                    onToggle={() => toggleTranscript(side, content.session.id)}
+                  />
+                )}
+                <ContextUsedMeter
+                  session={content.session}
+                  variant="ring"
+                  tooltip
+                  ringSize={28}
+                />
+              </div>
             )}
           </LabelBar>
-          <div className="min-h-0 flex-1">
+          <div className="relative min-h-0 flex-1">
             {content.kind === "session" && body(side, content.session)}
+            {content.kind === "session" && transcriptOpen[side] && (
+              <Transcript
+                session={content.session}
+                onClose={() => closeTranscript(side)}
+              />
+            )}
           </div>
         </>
       )}

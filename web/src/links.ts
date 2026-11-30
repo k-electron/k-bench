@@ -10,7 +10,7 @@ function holdsLinkModifier(event: MouseEvent | KeyboardEvent): boolean {
 }
 
 /** Whether `address` can be a Link, as `GLOSSARY.md` defines one. */
-function isLinkAddress(address: string): boolean {
+export function isLinkAddress(address: string): boolean {
   try {
     const { protocol } = new URL(address);
     return protocol === "http:" || protocol === "https:";
@@ -23,7 +23,7 @@ function isLinkAddress(address: string): boolean {
  * Opens `address` in a new browser tab, with no confirm box and no handle back to k-bench
  * for the new page. Does nothing for an address that can't be a Link.
  */
-function openLink(address: string): void {
+export function openLink(address: string): void {
   if (isLinkAddress(address)) window.open(address, "_blank", "noopener");
 }
 
@@ -225,6 +225,24 @@ export function tapOpensLink(
  * `@xterm/addon-web-links`.)
  */
 const PLAIN_TEXT_ADDRESS = /https?:\/\/[^\s"'!*(){}|\\^<>`]*[^\s"':,.!?{}|\\^~[\]`()<>]/g;
+
+/** A web address in a text, from `start` to just before `end`. */
+export interface AddressInText {
+  address: string;
+  start: number;
+  end: number;
+}
+
+/** The plain-text web addresses in `text` that can be Links, in order. */
+export function addressesIn(text: string): AddressInText[] {
+  return [...text.matchAll(PLAIN_TEXT_ADDRESS)]
+    .filter((match) => isLinkAddress(match[0]))
+    .map((match) => ({
+      address: match[0],
+      start: match.index,
+      end: match.index + match[0].length,
+    }));
+}
 
 /**
  * The plain-text Links on row `y` (1-based, in buffer lines) of `terminal`. An address whose

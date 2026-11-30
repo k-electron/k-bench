@@ -18,6 +18,11 @@
 # and `|` is a list of exact names, and anything else is an unanchored regular expression.
 # An `ignore-settings` file beside it makes it ignore --settings, as Claude Code does when
 # hooks can't run. It prints `claude-stub conversation: <id>` once the hooks have run.
+# Each conversation's transcript is `conversations/<id>.jsonl`, in Claude Code's shape, and
+# SessionStart's `transcript_path` names it. A `no-transcript-path` file beside the stub
+# leaves `transcript_path` out, as Claude Code did before it had one, and a
+# `misnamed-transcript-path` file makes it name a file not named for the conversation. Both
+# are looked for each time SessionStart runs.
 # Then it reads lines the way Claude Code reads messages. Each command runs its hooks before
 # it prints its line, so the line says they have run:
 #   exit N          quits with status N
@@ -40,13 +45,31 @@
 #   print N         prints a `claude-stub printing` line every quarter second for N seconds,
 #                   then `claude-stub printed`, running no hooks: a tool's output in a turn,
 #                   or one of the redraws Claude Code makes now and then between turns
+#   transcript SECTION
+#                   appends one section of a made-up ready-made transcript to the
+#                   conversation's file, which saves it, then prints `claude-stub wrote
+#                   transcript SECTION`. Sections: `basic`, two short turns with a long
+#                   bookkeeping line and an entry type k-bench doesn't know; `tools`, one
+#                   turn of thinking and tool calls (see write_section_tools);
+#                   `many_turns`, 45 turns asking `made-up question 1` to `made-up
+#                   question 45`, each with a long reply, enough for three pages;
+#                   `markdown`, one turn whose reply is Markdown, with a heading, a list,
+#                   a code block, a quote holding a code block, a web address, a file
+#                   path and text that would be HTML; `links`, one turn whose thinking,
+#                   tool call and its output hold web addresses and a file path
+#   shrink-transcript
+#                   empties the conversation's file, as if it were replaced, then prints
+#                   `claude-stub shrank transcript`
 #   (other)         is a message, one whole turn: UserPromptSubmit runs, the conversation is
-#                   saved, as Claude Code does once the first message is sent, the stub
-#                   answers "claude-stub heard: <message>", and Stop runs
+#                   saved, as Claude Code does once the first message is sent, with the
+#                   message and a made-up reply ("Made-up reply to: <message>") appended to
+#                   its transcript, the stub answers "claude-stub heard: <message>", and Stop
+#                   runs
 # It fails as Claude Code does: --resume of a conversation it never saved, and --session-id
 # of one it did save, each exit 1.
 
-here=$(dirname "$0")
+# Absolute, as Claude Code's `transcript_path` is.
+here=$(cd "$(dirname "$0")" && pwd)
 saved="$here/conversations"
 mkdir -p "$saved"
 
@@ -126,8 +149,129 @@ run_hooks() {
 
 # Claude Code's SessionStart, with the source in $1.
 session_start() {
+  transcript="$saved/$id.jsonl"
+  [ -e "$here/misnamed-transcript-path" ] && transcript="$saved/not-this-conversation.jsonl"
+  field=$(printf ',"transcript_path":"%s"' "$transcript")
+  [ -e "$here/no-transcript-path" ] && field=
   run_hooks SessionStart \
-    "$(printf '{"session_id":"%s","hook_event_name":"SessionStart","source":"%s"}' "$id" "$1")"
+    "$(printf '{"session_id":"%s"%s,"hook_event_name":"SessionStart","source":"%s"}' "$id" "$field" "$1")"
+}
+
+# $1 as the inside of a JSON string: backslashes and quotes escaped.
+json_text() {
+  printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'
+}
+
+# Appends the lines $@ to the conversation's transcript, each ending in a newline, as Claude
+# Code writes them. The first line written saves the conversation.
+record() {
+  printf '%s\n' "$@" >>"$saved/$id.jsonl"
+}
+
+# The owner's message $1, as Claude Code records it.
+user_entry() {
+  printf '{"type":"user","uuid":"%s","parentUuid":null,"isSidechain":false,"sessionId":"%s","userType":"external","origin":{"kind":"human"},"message":{"role":"user","content":"%s"}}' \
+    "$(uuidgen | tr 'A-Z' 'a-z')" "$id" "$(json_text "$1")"
+}
+
+# Claude's text $1, as Claude Code records it: one content block per line.
+assistant_entry() {
+  printf '{"type":"assistant","uuid":"%s","parentUuid":null,"isSidechain":false,"sessionId":"%s","message":{"id":"msg_stub","role":"assistant","type":"message","model":"claude-stub","content":[{"type":"text","text":"%s"}],"stop_reason":"end_turn"}}' \
+    "$(uuidgen | tr 'A-Z' 'a-z')" "$id" "$(json_text "$1")"
+}
+
+# The ready-made transcript, in sections that each append on their own (`transcript
+# SECTION`), so each test writes only what it reads. All of it is made up: no real names,
+# hosts, paths or logins.
+
+# Two short turns, with bookkeeping between them, one line of it longer than the
+# Transcript reader reads at a time, and an entry type k-bench doesn't know.
+write_section_basic() {
+  record \
+    "$(user_entry "Please tidy the made-up notes.")" \
+    "$(assistant_entry "Tidied the made-up notes.")" \
+    "$(printf '{"type":"file-history-snapshot","messageId":"m-1","snapshot":{"padding":"%s"},"isSnapshotUpdate":false}' \
+      "$(head -c 70000 /dev/zero | tr '\0' x)")" \
+    '{"type":"ai-title","aiTitle":"Made-up title"}' \
+    "$(user_entry "And the second list?")" \
+    "$(assistant_entry "The second list is tidy too.")" \
+    '{"type":"kb-unknown-entry","uuid":"x-1","parentUuid":null,"something":42}'
+}
+
+# Claude's tool call $1 (its ID) to the tool $2 with the input JSON $3.
+tool_use_entry() {
+  printf '{"type":"assistant","uuid":"%s","parentUuid":null,"isSidechain":false,"message":{"id":"msg_stub","role":"assistant","type":"message","content":[{"type":"tool_use","id":"%s","name":"%s","input":%s}],"stop_reason":"tool_use"}}' \
+    "$(uuidgen | tr 'A-Z' 'a-z')" "$1" "$2" "$3"
+}
+
+# The result of the tool call $1, the JSON content $2 (a string or a list of blocks), with
+# `is_error` $3 when given: a user entry, as Claude Code records it.
+tool_result_entry() {
+  error=
+  [ -n "$3" ] && error=",\"is_error\":$3"
+  printf '{"type":"user","uuid":"%s","parentUuid":null,"isSidechain":false,"toolUseResult":{},"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"%s","content":%s%s}]}}' \
+    "$(uuidgen | tr 'A-Z' 'a-z')" "$1" "$2" "$error"
+}
+
+# One turn of tool calls: thinking with text and thinking without (as Claude Code mostly
+# keeps it), a Bash call with output, a failing Read, an Edit, an Agent call with a line of
+# the subagent's own conversation, a Bash call whose output is far longer than a Transcript
+# shows, bookkeeping, an entry type k-bench doesn't know and a line that isn't JSON.
+write_section_tools() {
+  long=$(seq 1 3000 | awk '{ printf "made-up log line %d\\n", $1 }')
+  record \
+    "$(user_entry "Please check the made-up project.")" \
+    '{"type":"assistant","uuid":"t-1","parentUuid":null,"message":{"id":"msg_stub","role":"assistant","content":[{"type":"thinking","thinking":"Made-up thinking about the project.","signature":"c2ln"}]}}' \
+    '{"type":"assistant","uuid":"t-2","parentUuid":null,"message":{"id":"msg_stub","role":"assistant","content":[{"type":"thinking","thinking":"","signature":"c2ln"}]}}' \
+    "$(tool_use_entry toolu_kb_bash Bash '{"command":"git status\ngit log -1","description":"Made-up check"}')" \
+    "$(tool_result_entry toolu_kb_bash '"On branch made-up\nnothing to commit"' false)" \
+    '{"type":"system","uuid":"s-1","parentUuid":null,"subtype":"turn_duration","durationMs":1000}' \
+    "$(tool_use_entry toolu_kb_read Read '{"file_path":"/project/missing.txt"}')" \
+    "$(tool_result_entry toolu_kb_read '"File does not exist."' true)" \
+    "$(tool_use_entry toolu_kb_edit Edit '{"file_path":"/project/notes.txt","old_string":"first line\nold line\nlast line","new_string":"first line\nnew line\nlast line","replace_all":false}')" \
+    "$(tool_result_entry toolu_kb_edit '"The made-up file has been updated."')" \
+    "$(tool_use_entry toolu_kb_agent Agent '{"description":"Look around the made-up project","prompt":"Made-up task.","subagent_type":"Explore"}')" \
+    '{"type":"assistant","uuid":"t-3","parentUuid":null,"isSidechain":true,"agentId":"made-up","message":{"id":"msg_sub","role":"assistant","content":[{"type":"text","text":"The subagent'"'"'s own made-up words."}]}}' \
+    "$(tool_result_entry toolu_kb_agent '[{"type":"text","text":"Made-up agent summary."}]')" \
+    '{"type":"kb-unknown-tool-entry","uuid":"x-2","parentUuid":null,"something":43}' \
+    '{"type":"user","message":{"role":"user","content":"this made-up line is cut off' \
+    "$(tool_use_entry toolu_kb_long Bash '{"command":"cat made-up.log"}')" \
+    "$(tool_result_entry toolu_kb_long "\"$long\"" false)" \
+    "$(assistant_entry "Checked the made-up project.")"
+}
+
+# 45 turns, `made-up question 1` to `made-up question 45`, each answered at a length that
+# wraps over several lines, so a Transcript needs three pages, each taller than a Pane, and
+# more than one read of the file for them.
+write_section_many_turns() {
+  turn=1
+  while [ "$turn" -le 45 ]; do
+    record \
+      "$(user_entry "made-up question $turn")" \
+      "$(assistant_entry "Made-up answer $turn:$(printf ' more made-up words%.0s' $(seq 80))")"
+    turn=$((turn + 1))
+  done
+}
+
+# One turn whose reply is Markdown: a heading, a list holding a file path, a TypeScript code
+# block, a quote holding a shell code block, a web address and text that would be HTML. The reply's text is JSON-escaped here
+# already, since it spans lines.
+write_section_markdown() {
+  record \
+    "$(user_entry "Show me the made-up plan.")" \
+    "$(printf '{"type":"assistant","uuid":"%s","parentUuid":null,"isSidechain":false,"sessionId":"%s","message":{"id":"msg_stub","role":"assistant","type":"message","model":"claude-stub","content":[{"type":"text","text":"%s"}],"stop_reason":"end_turn"}}' \
+      "$(uuidgen | tr 'A-Z' 'a-z')" "$id" \
+      '## Made-up plan\n\n- Tidy the made-up notes\n- Read notes/plan.md again\n\n```ts\nconst answer = 42;\n```\n\n> Run the made-up check:\n>\n> ```sh\n> echo made-up-check\n> ```\n\nThe made-up guide is at https://links.k-bench.test/guide and <b>not html</b> stays text.')"
+}
+
+# One turn whose thinking, a Bash call and its output hold web addresses, beside a file path.
+write_section_links() {
+  record \
+    "$(user_entry "Where is the made-up report?")" \
+    '{"type":"assistant","uuid":"l-1","parentUuid":null,"message":{"id":"msg_stub","role":"assistant","content":[{"type":"thinking","thinking":"The made-up notes are at https://links.k-bench.test/notes.","signature":"c2ln"}]}}' \
+    "$(tool_use_entry toolu_kb_fetch Bash '{"command":"curl -s https://links.k-bench.test/status"}')" \
+    "$(tool_result_entry toolu_kb_fetch '"Made-up report at https://links.k-bench.test/report, saved to /project/report.txt"' false)" \
+    "$(assistant_entry "Found the made-up report.")"
 }
 
 # Claude Code's UserPromptSubmit, for the message in $1.
@@ -153,11 +297,11 @@ tool_event() {
       "$id" "$1" "$2" "$agent")" "$2"
 }
 
-if [ -n "$resume" ] && [ ! -e "$saved/$resume" ]; then
+if [ -n "$resume" ] && [ ! -e "$saved/$resume.jsonl" ]; then
   echo "No conversation found with session ID: $resume"
   exit 1
 fi
-if [ -n "$fresh" ] && [ -e "$saved/$fresh" ]; then
+if [ -n "$fresh" ] && [ -e "$saved/$fresh.jsonl" ]; then
   echo "Session ID $fresh is already in use."
   exit 1
 fi
@@ -177,7 +321,7 @@ while IFS= read -r line; do
       ;;
     think)
       prompt_submit "$line"
-      : >"$saved/$id"
+      record "$(user_entry "$line")"
       tool_event PreToolUse Bash
       echo "claude-stub thinking"
       ;;
@@ -212,6 +356,15 @@ while IFS= read -r line; do
       [ -n "$command" ] && output=$(printf '%s' "${line#statusline }" | sh -c "$command")
       echo "claude-stub statusline: $output"
       ;;
+    "transcript "*)
+      section=${line#transcript }
+      "write_section_$section"
+      echo "claude-stub wrote transcript $section"
+      ;;
+    shrink-transcript)
+      : >"$saved/$id.jsonl"
+      echo "claude-stub shrank transcript"
+      ;;
     "print "*)
       end=$(($(date +%s) + ${line#print }))
       while [ "$(date +%s)" -lt "$end" ]; do
@@ -222,7 +375,7 @@ while IFS= read -r line; do
       ;;
     *)
       prompt_submit "$line"
-      : >"$saved/$id"
+      record "$(user_entry "$line")" "$(assistant_entry "Made-up reply to: $line")"
       echo "claude-stub heard: $line"
       turn_stop
       ;;

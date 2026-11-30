@@ -12,6 +12,8 @@ interface PaneProps {
   focused: boolean;
   /** Passed to `TerminalView`. */
   takesFocus?: boolean;
+  /** Passed to `TerminalView`. */
+  paused?: boolean;
   /**
    * It is being started: while Stopped it shows nothing, not Restart, so its terminal
    * appears as soon as it runs.
@@ -23,7 +25,13 @@ interface PaneProps {
  * A Session's terminal, filling one slot in the main view. A Stopped Session shows
  * Restart in its place.
  */
-export function Pane({ session, focused, takesFocus, starting = false }: PaneProps) {
+export function Pane({
+  session,
+  focused,
+  takesFocus,
+  paused,
+  starting = false,
+}: PaneProps) {
   return (
     <section
       aria-label={`Terminal ${session.name}`}
@@ -36,6 +44,7 @@ export function Pane({ session, focused, takesFocus, starting = false }: PanePro
           kind={session.kind}
           focused={focused}
           takesFocus={takesFocus}
+          paused={paused}
         />
       ) : (
         !starting && <RestartNotice session={session} />

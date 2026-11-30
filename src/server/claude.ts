@@ -66,25 +66,40 @@ export interface ClaudeLaunch {
  */
 export const CONVERSATION_OPTION = "@kb-conversation";
 export const CONVERSATION_CHANNEL = "kb-conversation-changed";
+/**
+ * The tmux pane user option the conversation hook writes the conversation's transcript file
+ * to, from the same report as `CONVERSATION_OPTION`: empty when the report named none.
+ */
+export const TRANSCRIPT_OPTION = "@kb-transcript";
+
+/** A `sed` script printing the string value of the JSON key `key` on its one line. */
+function sedJsonString(key: string): string {
+  return `'s/.*"${key}"[[:space:]]*:[[:space:]]*"\\([^"]*\\)".*/\\1/p'`;
+}
 
 /**
  * Claude Code runs this `SessionStart` hook whenever a conversation starts in the Session,
  * whatever started it: the launch, `/clear`, `/resume`, `/branch`, compaction (which keeps
- * the ID) or a `/restart`. It takes `session_id` from the JSON on stdin and records it on its
- * own tmux pane, then signals the channel, as the Bell does.
+ * the ID) or a `/restart`. It takes `session_id` and `transcript_path` from the JSON on stdin
+ * and records both on its own tmux pane in one tmux call, the path empty when there is none,
+ * so a path never outlives its conversation, then signals the channel, as the Bell does.
  *
  * Claude Code adds a `SessionStart` hook's output to the conversation, so it prints nothing,
  * and it exits 0 whatever happens, so a missing tool never shows in Claude Code (ADR-0005).
  * It is one line of plain POSIX `sh` with tools every Mac has (no `jq`), because it runs
  * under the owner's own environment. Bare `tmux` reaches k-bench's socket through `$TMUX`,
- * which tmux sets in the pane. The ID is passed as an argument, so it cannot inject into a
- * tmux command; k-bench ignores one that isn't UUID-shaped.
+ * which tmux sets in the pane. The values are passed as arguments, so they cannot inject
+ * into a tmux command; k-bench ignores an ID that isn't UUID-shaped, and a path not named
+ * for the conversation (see `Reconciler`).
  */
 const CONVERSATION_HOOK = [
   "{",
-  `id=$(tr -d '\\n' | sed -n 's/.*"session_id"[[:space:]]*:[[:space:]]*"\\([^"]*\\)".*/\\1/p');`,
+  "input=$(tr -d '\\n');",
+  `id=$(printf '%s' "$input" | sed -n ${sedJsonString("session_id")});`,
+  `transcript=$(printf '%s' "$input" | sed -n ${sedJsonString("transcript_path")});`,
   '[ -n "$id" ] && [ -n "$TMUX_PANE" ] &&',
-  `tmux set-option -p -t "$TMUX_PANE" ${CONVERSATION_OPTION} "$id" &&`,
+  `tmux set-option -p -t "$TMUX_PANE" ${CONVERSATION_OPTION} "$id"`,
+  `\\; set-option -p -t "$TMUX_PANE" ${TRANSCRIPT_OPTION} "$transcript" &&`,
   `tmux wait-for -S ${CONVERSATION_CHANNEL};`,
   "} >/dev/null 2>&1; exit 0",
 ].join(" ");

@@ -1,0 +1,236 @@
+import { XIcon } from "lucide-react";
+import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef } from "react";
+import type { SessionState } from "../../../src/shared/state-protocol.ts";
+import { loadHighlighter } from "../highlighting";
+import { TERMINAL_BACKGROUND } from "../terminalLook";
+import { type TranscriptPages, useTranscriptPages } from "../transcriptPages";
+import { IconButton } from "./IconButton";
+import { loadMarkdown } from "./LazyMarkdown";
+import { PaneNotice } from "./Pane";
+import { TranscriptItemView } from "./TranscriptItem";
+
+/** What an open Transcript says instead of turns, by why it has none. */
+const NOTICES: Record<Exclude<TranscriptPages["status"], "ok" | "loading">, string> = {
+  restart: "Restart this Session to see its Transcript.",
+  shell: "A shell has no Transcript.",
+  unreadable: "This Transcript's file can't be read.",
+  changed: "This Transcript changed; reopen it.",
+  failed: "The Transcript couldn't be loaded. Reopen it to try again.",
+};
+
+/**
+ * Where the reader is: on the latest turn, as a Transcript opens, or at `anchor`, an item
+ * drawn `at` pixels down the turns.
+ */
+type Place = { stuck: true } | { stuck: false; anchor: Element; at: number };
+
+/** How far down `scroller`'s content `element` is drawn. */
+function offsetIn(scroller: HTMLElement, element: Element): number {
+  return (
+    element.getBoundingClientRect().top -
+    scroller.getBoundingClientRect().top +
+    scroller.scrollTop
+  );
+}
+
+/** Whether `scroller` shows the end of its content. */
+function atBottom(scroller: HTMLElement): boolean {
+  return scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop <= 2;
+}
+
+/** The reader's place in `scroller`: the first item of a turn still in view at its top. */
+function placeIn(scroller: HTMLElement): Place {
+  const top = scroller.getBoundingClientRect().top;
+  const inView = (element: Element) => element.getBoundingClientRect().bottom > top;
+  const turn = [...scroller.querySelectorAll("[data-turn]")].find(inView);
+  const anchor = turn && ([...turn.children].find(inView) ?? turn);
+  return anchor
+    ? { stuck: false, anchor, at: offsetIn(scroller, anchor) }
+    : { stuck: true };
+}
+
+/**
+ * A Claude Session's Transcript, over its terminal: it fills the nearest positioned element
+ * around it, which is exactly the terminal's area, and follows its size. The terminal stays
+ * underneath, paused by the caller. It takes the keyboard as it opens, and Esc, its ✕ or the control
+ * that opened it closes it (`onClose`), handing the keyboard back to the terminal.
+ */
+export function Transcript({
+  session,
+  onClose,
+}: {
+  session: SessionState;
+  onClose: () => void;
+}) {
+  const root = useRef<HTMLElement>(null);
+  const scroller = useRef<HTMLDivElement>(null);
+  const pages = useTranscriptPages(session.id, session.hasTranscript);
+
+  useEffect(() => {
+    root.current?.focus();
+  }, []);
+
+  // Markdown and code highlighting arrive with the first Transcript opened, never with the
+  // terminal.
+  useEffect(() => {
+    void loadMarkdown();
+    void loadHighlighter();
+  }, []);
+
+  // The reader's place, kept as the turns change height after they are drawn (Markdown and
+  // highlighting arrive late, folds open, the Pane is resized) and as earlier turns are added
+  // above. Kept here, not left to the browser's scroll anchoring, which WebKit, and so every
+  // iPhone browser, may not have.
+  const place = useRef<Place>({ stuck: true });
+  // Where keeping the place last scrolled to. Its own scrolls are reported a frame later,
+  // when the turns may have moved again, so they never note a place.
+  const scrolledTo = useRef<number | null>(null);
+  const keepPlace = useCallback(() => {
+    const element = scroller.current;
+    if (!element) return;
+    const now = place.current;
+    if (now.stuck) {
+      element.scrollTop = element.scrollHeight;
+    } else if (!now.anchor.isConnected) {
+      place.current = placeIn(element);
+    } else {
+      // Moved by as much as the anchor moved, so a scroll the reader is making still counts.
+      const at = offsetIn(element, now.anchor);
+      element.scrollTop += at - now.at;
+      now.at = at;
+    }
+    scrolledTo.current = element.scrollTop;
+  }, []);
+  const notePlace = () => {
+    if (scroller.current) place.current = placeIn(scroller.current);
+  };
+
+  // After the turns before failed to load, any move up asks again: a scroll up, or a wheel
+  // or a drag up at the top, where nothing scrolls.
+  const { loadEarlier, earlierFailed } = pages;
+  const movedUp = () => {
+    if (earlierFailed) loadEarlier();
+  };
+  const lastTop = useRef(0);
+  const touchY = useRef<number | null>(null);
+
+  const onScroll = () => {
+    const element = scroller.current;
+    if (!element) return;
+    if (
+      scrolledTo.current !== null &&
+      Math.abs(element.scrollTop - scrolledTo.current) < 1
+    ) {
+      return;
+    }
+    if (element.scrollTop < lastTop.current) movedUp();
+    lastTop.current = element.scrollTop;
+    // At the latest turn, it stays there; anywhere else, the reader's place is where it went.
+    if (!(place.current.stuck && atBottom(element))) notePlace();
+  };
+
+  useLayoutEffect(() => {
+    if (pages.turns.length > 0) keepPlace();
+  }, [pages.turns, keepPlace]);
+
+  const hasTurns = pages.status === "ok" && pages.turns.length > 0;
+  useEffect(() => {
+    const element = scroller.current;
+    const turns = element?.firstElementChild;
+    if (!element || !turns || !hasTurns) return;
+    const observer = new ResizeObserver(keepPlace);
+    observer.observe(element);
+    observer.observe(turns);
+    return () => observer.disconnect();
+  }, [hasTurns, keepPlace]);
+
+  // Scrolling to within a screen of the top loads the turns before, until the first turn.
+  // Observing again after each page checks again, in case the page added didn't fill it.
+  const sentinel = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const element = scroller.current;
+    if (!element || !sentinel.current) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) loadEarlier();
+      },
+      { root: element, rootMargin: "100% 0px 0px 0px" },
+    );
+    observer.observe(sentinel.current);
+    return () => observer.disconnect();
+  }, [loadEarlier]);
+
+  let body: ReactNode;
+  if (pages.status === "loading") body = null;
+  else if (pages.status !== "ok") body = <PaneNotice>{NOTICES[pages.status]}</PaneNotice>;
+  else if (pages.turns.length === 0) body = <PaneNotice>No messages yet.</PaneNotice>;
+  else {
+    body = (
+      <div className="flex flex-col gap-4 px-4 py-3 pr-12">
+        {earlierFailed && (
+          <p role="status" className="text-center text-xs text-muted-foreground">
+            Earlier turns couldn't be loaded. Scroll up to try again.
+          </p>
+        )}
+        {!pages.atStart && <div ref={sentinel} className="h-px shrink-0" />}
+        {pages.turns.map((turn, index) => (
+          // Keyed by place from the end, which earlier turns added above don't change.
+          // biome-ignore lint/suspicious/noArrayIndexKey: turns have no id
+          <div key={pages.turns.length - index} data-turn className="flex flex-col gap-2">
+            {turn.items.map((item, at) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: items have no id of their own
+              <TranscriptItemView key={at} item={item} />
+            ))}
+          </div>
+        ))}
+      </div>
+    );
+  }
+
+  return (
+    <section
+      ref={root}
+      aria-label={`Transcript ${session.name}`}
+      tabIndex={-1}
+      className="absolute inset-0 z-10 flex flex-col text-sm outline-none"
+      style={{ backgroundColor: TERMINAL_BACKGROUND }}
+      onKeyDown={(event) => {
+        if (event.key !== "Escape") return;
+        event.preventDefault();
+        event.stopPropagation();
+        onClose();
+      }}
+    >
+      <IconButton
+        label="Close Transcript"
+        className="absolute top-2 right-3 z-10 bg-background/80"
+        onClick={onClose}
+      >
+        <XIcon />
+      </IconButton>
+      {/* Anything the reader does in it lets go of the latest turn, so what it opens stays put. */}
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: it only notes the reader's place; the controls inside are their own */}
+      <div
+        ref={scroller}
+        className="min-h-0 flex-1 overflow-y-auto [overflow-anchor:none]"
+        onScroll={onScroll}
+        onPointerDown={notePlace}
+        onWheel={(event) => {
+          notePlace();
+          if (event.deltaY < 0) movedUp();
+        }}
+        onKeyDown={notePlace}
+        onTouchStart={(event) => {
+          touchY.current = event.touches[0]?.clientY ?? null;
+        }}
+        onTouchMove={(event) => {
+          const y = event.touches[0]?.clientY;
+          if (touchY.current !== null && y !== undefined && y > touchY.current + 8)
+            movedUp();
+        }}
+      >
+        {body}
+      </div>
+    </section>
+  );
+}

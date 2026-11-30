@@ -1,5 +1,6 @@
 import type { Store } from "./store.ts";
 import type { LiveSession, TmuxDriver } from "./tmux.ts";
+import { transcriptFileOf } from "./transcript.ts";
 
 /** A conversation ID as Claude Code makes them. Anything else a hook reports is ignored. */
 const CONVERSATION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -9,7 +10,8 @@ const CONVERSATION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-
  * live tmux session is Stopped, which callers learn from the returned live ids. A live tmux
  * session on this instance's socket with no store row is an orphan and is killed. A live
  * Claude Session whose Claude Code reported moving to another conversation has the new one
- * stored, so a restart resumes it (ADR-0005).
+ * stored, so a restart resumes it (ADR-0005), with its transcript file, so its Transcript
+ * reads it.
  */
 export class Reconciler {
   private readonly store: Store;
@@ -44,7 +46,11 @@ export class Reconciler {
     const live = new Map((await this.tmux.listSessions()).map((s) => [s.id, s]));
     for (const [id, session] of [...live]) {
       if (CONVERSATION_ID.test(session.conversation)) {
-        this.store.setConversationId(id, session.conversation);
+        this.store.setConversation(
+          id,
+          session.conversation,
+          transcriptFileOf(session.conversation, session.transcriptPath),
+        );
       }
       // Order matters: a Session no longer starting already has its store row.
       if (this.starting.has(id) || this.store.getSession(id)) continue;

@@ -6,6 +6,10 @@ Add notes under Unreleased as you change things. `pnpm release <version>` moves 
 
 ## [Unreleased]
 
+### Added
+
+- Open a Claude Session's Transcript over its terminal to read, select and copy its Claude conversation, from the latest turns back to its start. Restart a Claude Session started before this release to see its Transcript.
+
 ## [0.9.0] - 2026-11-29
 
 ### Added
