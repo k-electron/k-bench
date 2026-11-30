@@ -1,5 +1,5 @@
 import { XIcon } from "lucide-react";
-import { type ReactNode, useEffect, useLayoutEffect, useRef } from "react";
+import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import type { SessionState } from "../../../src/shared/state-protocol.ts";
 import { loadHighlighter } from "../highlighting";
 import { TERMINAL_BACKGROUND } from "../terminalLook";
@@ -17,6 +17,37 @@ const NOTICES: Record<Exclude<TranscriptPages["status"], "ok" | "loading">, stri
   changed: "This Transcript changed; reopen it.",
   failed: "The Transcript couldn't be loaded. Reopen it to try again.",
 };
+
+/**
+ * Where the reader is: on the latest turn, as a Transcript opens, or at `anchor`, an item
+ * drawn `at` pixels down the turns.
+ */
+type Place = { stuck: true } | { stuck: false; anchor: Element; at: number };
+
+/** How far down `scroller`'s content `element` is drawn. */
+function offsetIn(scroller: HTMLElement, element: Element): number {
+  return (
+    element.getBoundingClientRect().top -
+    scroller.getBoundingClientRect().top +
+    scroller.scrollTop
+  );
+}
+
+/** Whether `scroller` shows the end of its content. */
+function atBottom(scroller: HTMLElement): boolean {
+  return scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop <= 2;
+}
+
+/** The reader's place in `scroller`: the first item of a turn still in view at its top. */
+function placeIn(scroller: HTMLElement): Place {
+  const top = scroller.getBoundingClientRect().top;
+  const inView = (element: Element) => element.getBoundingClientRect().bottom > top;
+  const turn = [...scroller.querySelectorAll("[data-turn]")].find(inView);
+  const anchor = turn && ([...turn.children].find(inView) ?? turn);
+  return anchor
+    ? { stuck: false, anchor, at: offsetIn(scroller, anchor) }
+    : { stuck: true };
+}
 
 /**
  * A Claude Session's Transcript, over its terminal: it fills the nearest positioned element
@@ -46,21 +77,60 @@ export function Transcript({
     void loadHighlighter();
   }, []);
 
-  // Where the reader was just before earlier turns were added above, to keep them there.
-  const place = useRef<{ top: number; height: number } | null>(null);
-  // How many turns showed, so the first of them opens at the bottom, on the latest turns.
-  const shownTurns = useRef(0);
-  useLayoutEffect(() => {
+  // The reader's place, kept as the turns change height after they are drawn (Markdown and
+  // highlighting arrive late, folds open, the Pane is resized) and as earlier turns are added
+  // above. Kept here, not left to the browser's scroll anchoring, which WebKit, and so every
+  // iPhone browser, may not have.
+  const place = useRef<Place>({ stuck: true });
+  // Where keeping the place last scrolled to. Its own scrolls are reported a frame later,
+  // when the turns may have moved again, so they never note a place.
+  const scrolledTo = useRef<number | null>(null);
+  const keepPlace = useCallback(() => {
     const element = scroller.current;
-    if (element && shownTurns.current === 0) element.scrollTop = element.scrollHeight;
-    else if (element && place.current) {
-      // Set outright, not added to, in case the browser kept the place itself.
-      const { top, height } = place.current;
-      element.scrollTop = top + element.scrollHeight - height;
+    if (!element) return;
+    const now = place.current;
+    if (now.stuck) {
+      element.scrollTop = element.scrollHeight;
+    } else if (!now.anchor.isConnected) {
+      place.current = placeIn(element);
+    } else {
+      // Moved by as much as the anchor moved, so a scroll the reader is making still counts.
+      const at = offsetIn(element, now.anchor);
+      element.scrollTop += at - now.at;
+      now.at = at;
     }
-    place.current = null;
-    shownTurns.current = pages.turns.length;
-  }, [pages.turns]);
+    scrolledTo.current = element.scrollTop;
+  }, []);
+  const notePlace = () => {
+    if (scroller.current) place.current = placeIn(scroller.current);
+  };
+  const onScroll = () => {
+    const element = scroller.current;
+    if (!element) return;
+    if (
+      scrolledTo.current !== null &&
+      Math.abs(element.scrollTop - scrolledTo.current) < 1
+    ) {
+      return;
+    }
+    // At the latest turn, it stays there; anywhere else, the reader's place is where it went.
+    if (!(place.current.stuck && atBottom(element))) notePlace();
+  };
+
+  useLayoutEffect(() => {
+    if (pages.turns.length > 0) keepPlace();
+  }, [pages.turns, keepPlace]);
+
+  const hasTurns = pages.status === "ok" && pages.turns.length > 0;
+  useEffect(() => {
+    const element = scroller.current;
+    const turns = element?.firstElementChild;
+    if (!element || !turns || !hasTurns) return;
+    const observer = new ResizeObserver(keepPlace);
+    observer.observe(element);
+    observer.observe(turns);
+    return () => observer.disconnect();
+  }, [hasTurns, keepPlace]);
 
   // Scrolling to within a screen of the top loads the turns before, until the first turn.
   // Observing again after each page checks again, in case the page added didn't fill it.
@@ -69,12 +139,9 @@ export function Transcript({
   useEffect(() => {
     const element = scroller.current;
     if (!element || !sentinel.current) return;
-    const keepPlace = () => {
-      place.current = { top: element.scrollTop, height: element.scrollHeight };
-    };
     const observer = new IntersectionObserver(
       (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) loadEarlier(keepPlace);
+        if (entries.some((entry) => entry.isIntersecting)) loadEarlier();
       },
       { root: element, rootMargin: "100% 0px 0px 0px" },
     );
@@ -93,7 +160,7 @@ export function Transcript({
         {pages.turns.map((turn, index) => (
           // Keyed by place from the end, which earlier turns added above don't change.
           // biome-ignore lint/suspicious/noArrayIndexKey: turns have no id
-          <div key={pages.turns.length - index} className="flex flex-col gap-2">
+          <div key={pages.turns.length - index} data-turn className="flex flex-col gap-2">
             {turn.items.map((item, at) => (
               // biome-ignore lint/suspicious/noArrayIndexKey: items have no id of their own
               <TranscriptItemView key={at} item={item} />
@@ -125,7 +192,16 @@ export function Transcript({
       >
         <XIcon />
       </IconButton>
-      <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto">
+      {/* Anything the reader does in it lets go of the latest turn, so what it opens stays put. */}
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: it only notes the reader's place; the controls inside are their own */}
+      <div
+        ref={scroller}
+        className="min-h-0 flex-1 overflow-y-auto [overflow-anchor:none]"
+        onScroll={onScroll}
+        onPointerDown={notePlace}
+        onWheel={notePlace}
+        onKeyDown={notePlace}
+      >
         {body}
       </div>
     </section>

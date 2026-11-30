@@ -28,10 +28,11 @@ export default defineConfig({
       testMatch: /phone\.spec\.ts/,
       use: { ...devices["Pixel 7"] },
     },
-    // An iPhone, on WebKit: Smart typing is offered only there (see `web/src/mirroredField.ts`).
+    // An iPhone, on WebKit: Smart typing is offered only there (see `web/src/mirroredField.ts`),
+    // and WebKit has no scroll anchoring, so the Transcript keeps the reader's place itself.
     {
       name: "iphone",
-      testMatch: /smart-typing\.spec\.ts/,
+      testMatch: /(smart-typing|transcript-place-phone)\.spec\.ts/,
       use: { ...devices["iPhone 15"] },
     },
   ],

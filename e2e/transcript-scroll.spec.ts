@@ -47,7 +47,15 @@ test("scrolling up loads the earlier turns above, keeping the turn being read in
   await expect(question(26)).toBeInViewport();
   await expect(question(6)).not.toBeInViewport();
 
+  // Narrowing the Pane rewraps every turn above; the turn being read stays in view.
+  await question(26).evaluate((element) => element.scrollIntoView({ block: "start" }));
+  await expect(question(25)).not.toBeInViewport();
+  await app.dragDivider(-300);
+  await expect(question(26)).toBeInViewport();
+  await expect(question(25)).not.toBeInViewport();
+
   // On to the conversation's first turn, each turn shown once.
+  await transcript.hover();
   await scrollToTop(page);
   await expect(question(1)).toBeAttached();
   await scrollToTop(page);

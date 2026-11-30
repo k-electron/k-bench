@@ -19,10 +19,9 @@ export interface TranscriptPages {
   atStart: boolean;
   /**
    * Fetches the page before the turns and adds it above them, unless they reach the start or
-   * it is already being fetched. `beforeAdding` runs just before it is added, while the page
-   * still shows the turns without it.
+   * it is already being fetched.
    */
-  loadEarlier: (beforeAdding: () => void) => void;
+  loadEarlier: () => void;
 }
 
 /** The turns fetched so far, and the cursor for the page before them. */
@@ -78,26 +77,22 @@ export function useTranscriptPages(
   }, [sessionId, available]);
 
   const before = fetched.status === "ok" ? fetched.before : null;
-  const loadEarlier = useCallback(
-    (beforeAdding: () => void) => {
-      if (before === null || fetching.current === before) return;
-      fetching.current = before;
-      const add = (page: TranscriptPage | undefined) => {
-        if (fetching.current === before) fetching.current = null;
-        beforeAdding();
-        // Unless the Transcript moved on meanwhile, to another Session or a reopen.
-        setFetched((now) => {
-          if (now.status !== "ok" || now.before !== before) return now;
-          const earlier = shown(page);
-          return earlier.status === "ok"
-            ? { ...earlier, turns: [...earlier.turns, ...now.turns] }
-            : earlier;
-        });
-      };
-      api.transcript(sessionId, before).then(add, () => add(undefined));
-    },
-    [sessionId, before],
-  );
+  const loadEarlier = useCallback(() => {
+    if (before === null || fetching.current === before) return;
+    fetching.current = before;
+    const add = (page: TranscriptPage | undefined) => {
+      if (fetching.current === before) fetching.current = null;
+      // Unless the Transcript moved on meanwhile, to another Session or a reopen.
+      setFetched((now) => {
+        if (now.status !== "ok" || now.before !== before) return now;
+        const earlier = shown(page);
+        return earlier.status === "ok"
+          ? { ...earlier, turns: [...earlier.turns, ...now.turns] }
+          : earlier;
+      });
+    };
+    api.transcript(sessionId, before).then(add, () => add(undefined));
+  }, [sessionId, before]);
 
   return {
     status: fetched.status,
