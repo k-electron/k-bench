@@ -38,6 +38,12 @@ export interface SessionState {
    * it is Stopped; null for a shell and before Claude Code has reported.
    */
   report: ClaudeReport | null;
+  /**
+   * Whether a Claude Session has a Transcript to show: its Claude Code reported the
+   * conversation's file. False for a shell, and for a Claude Session launched before k-bench
+   * followed transcripts, until it restarts.
+   */
+  transcript: boolean;
 }
 
 /**

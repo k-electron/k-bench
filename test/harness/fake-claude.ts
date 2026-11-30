@@ -1,4 +1,11 @@
-import { chmodSync, copyFileSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  copyFileSync,
+  mkdirSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 import { pollUntil } from "./poll.ts";
 import type { TerminalClient } from "./terminal.ts";
@@ -107,11 +114,47 @@ export function fakeClaudeConversation(terminal: TerminalClient): string | undef
   return reports[reports.length - 1]?.[1];
 }
 
-/** The conversations the fake Claude Code at `program` has saved: those it can resume. */
+/**
+ * The conversations the fake Claude Code at `program` has saved, those it can resume: each
+ * has a transcript file named after it.
+ */
 export function fakeClaudeSavedConversations(program: string): string[] {
   try {
-    return readdirSync(join(dirname(program), "conversations"));
+    return readdirSync(join(dirname(program), "conversations"))
+      .filter((file) => file.endsWith(".jsonl"))
+      .map((file) => file.slice(0, -".jsonl".length));
   } catch {
     return [];
   }
+}
+
+/**
+ * Makes the fake Claude Code at `program` leave `transcript_path` out of SessionStart from
+ * its next start or `clear` on, as Claude Code did before it reported one, or, with `omit`
+ * false, report it again.
+ */
+export function omitTranscriptPath(program: string, omit = true): void {
+  const knob = join(dirname(program), "no-transcript-path");
+  if (omit) writeFileSync(knob, "");
+  else rmSync(knob, { force: true });
+}
+
+/**
+ * Makes the fake Claude Code at `program` report a `transcript_path` not named for the
+ * conversation from its next start or `clear` on.
+ */
+export function misnameTranscriptPath(program: string): void {
+  writeFileSync(join(dirname(program), "misnamed-transcript-path"), "");
+}
+
+/**
+ * Has the fake Claude Code in `terminal` append one section of its made-up ready-made
+ * transcript (such as "basic", see `fake-claude.sh`) to its conversation's file.
+ */
+export async function writeReadyMadeTranscript(
+  terminal: TerminalClient,
+  section: string,
+): Promise<void> {
+  terminal.run(`transcript ${section}`);
+  await terminal.waitForOutput(`claude-stub wrote transcript ${section}`);
 }
