@@ -16,6 +16,12 @@ const REPLY = [
   "const answer = 42;",
   "```",
   "",
+  "> Run the made-up check:",
+  ">",
+  "> ```sh",
+  "> echo made-up-check",
+  "> ```",
+  "",
   `The made-up guide is at ${SITE}/guide and <b>not html</b> stays text.`,
 ].join("\n");
 
@@ -44,7 +50,7 @@ function colourOf(within: Locator, text: string): Promise<string> {
     );
 }
 
-test("a reply reads as Markdown, its code highlighted, with text that would be HTML shown as text", async ({
+test("a reply reads as Markdown, its code highlighted, even in a quote, with text that would be HTML shown as text", async ({
   app,
   kbench,
 }) => {
@@ -62,6 +68,13 @@ test("a reply reads as Markdown, its code highlighted, with text that would be H
     .poll(
       async () =>
         (await colourOf(transcript, "const")) !== (await colourOf(transcript, "answer")),
+    )
+    .toBe(true);
+  await expect
+    .poll(
+      async () =>
+        (await colourOf(transcript, "echo")) !==
+        (await colourOf(transcript, "made-up-check")),
     )
     .toBe(true);
 });
@@ -84,7 +97,38 @@ test("a plain click on a Link opens its address in a new browser tab; a file pat
   await expect(app.transcript("Prime")).toBeVisible();
 });
 
-test("copy buttons put a reply's text, and a code block's code, on the clipboard", async ({
+test("a web address in thinking, a tool call or its output is a Link too; a file path isn't", async ({
+  app,
+  kbench,
+  context,
+}) => {
+  await answerOffline(context);
+  await app.createWorkspace(kbench.instance.makeFolder("project"));
+  await app.openWorkspace("project");
+  await expect(app.marker("sidebar", "Prime", "idle")).toBeVisible();
+  kbench.tellClaude("Prime", "transcript links");
+  await expect(app.terminal("Prime")).toContainText("claude-stub wrote transcript links");
+  await app.transcriptToggle("left").click();
+  const transcript = app.transcript("Prime");
+  const link = (address: string) => transcript.getByRole("link", { name: address });
+
+  await transcript.getByText("Thinking", { exact: true }).click();
+  await expect(link(`${SITE}/notes`)).toBeVisible();
+
+  await transcript.getByText(`Bash · curl -s ${SITE}/status`).click();
+  // The command is highlighted, and its address still one Link.
+  await expect(transcript.getByText("curl", { exact: true })).toBeVisible();
+  await expect(link(`${SITE}/status`)).toBeVisible();
+  await expect(transcript.getByRole("link", { name: /report\.txt/ })).toHaveCount(0);
+
+  const opened = context.waitForEvent("page");
+  await link(`${SITE}/report`).click();
+  const tab = await opened;
+  await expect(tab).toHaveURL(`${SITE}/report`);
+  expect(await tab.evaluate("window.opener")).toBeNull();
+});
+
+test("copy buttons put a reply's text, and each code block's code, on the clipboard", async ({
   app,
   kbench,
   context,
@@ -97,8 +141,12 @@ test("copy buttons put a reply's text, and a code block's code, on the clipboard
   await transcript.getByRole("button", { name: "Copy reply" }).click();
   await expect.poll(clipboard).toBe(REPLY);
 
-  await transcript.getByRole("button", { name: "Copy code" }).click();
+  const copyCode = transcript.getByRole("button", { name: "Copy code" });
+  await copyCode.first().click();
   await expect.poll(clipboard).toBe("const answer = 42;");
+  // The one in a quote too.
+  await copyCode.last().click();
+  await expect.poll(clipboard).toBe("echo made-up-check");
 });
 
 test("the highlighter loads only once a Transcript opens", async ({
@@ -106,11 +154,13 @@ test("the highlighter loads only once a Transcript opens", async ({
   kbench,
   page,
 }) => {
+  // The chunk's file name is the only sign the browser gives of which module arrived: Vite
+  // names a lazily loaded chunk after its module, `web/src/shikiHighlighter.ts`.
   const highlighterLoaded = () =>
     page.evaluate(() =>
       performance
         .getEntriesByType("resource")
-        .some((entry) => /\/highlighter-[^/]*\.js$/.test(entry.name)),
+        .some((entry) => /\/shikiHighlighter-[^/]*\.js$/.test(entry.name)),
     );
 
   await app.createWorkspace(kbench.instance.makeFolder("project"));

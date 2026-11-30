@@ -20,7 +20,7 @@ const Loaded = lazy(() =>
 );
 
 /** Markdown text in a Transcript, as `Markdown` draws it. */
-export function Markdown({ text, className }: { text: string; className?: string }) {
+export function LazyMarkdown({ text, className }: { text: string; className?: string }) {
   return (
     <Suspense
       fallback={

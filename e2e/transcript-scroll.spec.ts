@@ -47,7 +47,15 @@ test("scrolling up loads the earlier turns above, keeping the turn being read in
   await expect(question(26)).toBeInViewport();
   await expect(question(6)).not.toBeInViewport();
 
+  // Narrowing the Pane rewraps every turn above; the turn being read stays in view.
+  await question(26).evaluate((element) => element.scrollIntoView({ block: "start" }));
+  await expect(question(25)).not.toBeInViewport();
+  await app.dragDivider(-300);
+  await expect(question(26)).toBeInViewport();
+  await expect(question(25)).not.toBeInViewport();
+
   // On to the conversation's first turn, each turn shown once.
+  await transcript.hover();
   await scrollToTop(page);
   await expect(question(1)).toBeAttached();
   await scrollToTop(page);
@@ -87,4 +95,32 @@ test("a Transcript whose file shrank since it opened asks to be reopened as it s
   await app.closeTranscript("Prime");
   await app.transcriptToggle("left").click();
   await expect(transcript).toContainText("No messages yet");
+});
+
+test("an earlier page that fails to load leaves the turns shown and says so, and scrolling up again tries again", async ({
+  app,
+  kbench,
+  page,
+}) => {
+  await openLongConversation(app, kbench);
+  let failing = true;
+  await page.route(/\/transcript\?before=/, (route) =>
+    failing ? route.abort() : route.continue(),
+  );
+  const transcript = app.transcript("Prime");
+  const question = (n: number) =>
+    transcript.getByText(`made-up question ${n}`, { exact: true });
+  await app.transcriptToggle("left").click();
+  await expect(question(45)).toBeInViewport();
+
+  await transcript.hover();
+  await scrollToTop(page);
+  await expect(transcript).toContainText("Earlier turns couldn't be loaded");
+  await expect(question(26)).toBeInViewport();
+  await expect(question(45)).toBeAttached();
+
+  failing = false;
+  await scrollToTop(page);
+  await expect(question(25)).toBeAttached();
+  await expect(transcript).not.toContainText("Earlier turns couldn't be loaded");
 });

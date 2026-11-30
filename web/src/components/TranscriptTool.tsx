@@ -1,11 +1,10 @@
 import type {
-  TranscriptItem,
   TranscriptToolInput,
+  TranscriptToolItem,
 } from "../../../src/shared/transcript-protocol.ts";
 import { TERMINAL_FONT_FAMILY, terminalTheme } from "../terminalLook";
 import { CodeBlock } from "./CodeBlock";
-
-type ToolItem = Extract<TranscriptItem, { kind: "tool" }>;
+import { LinkedText } from "./LinkedText";
 
 /** A text's lines; none for empty text, such as the file a Write creates. */
 function linesOf(text: string): string[] {
@@ -45,7 +44,7 @@ function Diff({ path, before, after }: { path: string; before: string; after: st
     lines.map((text, index) => (
       // biome-ignore lint/suspicious/noArrayIndexKey: a diff's lines never move
       <span key={index} className={`${line} text-muted-foreground before:content-['_']`}>
-        {text}
+        <LinkedText pieces={[{ text }]} />
       </span>
     ));
   return (
@@ -63,7 +62,7 @@ function Diff({ path, before, after }: { path: string; before: string; after: st
             className={`${line} before:content-['-']`}
             style={{ color: terminalTheme.red, backgroundColor: "#ff636918" }}
           >
-            {text}
+            <LinkedText pieces={[{ text }]} />
           </del>
         ))}
         {added.map((text, index) => (
@@ -73,7 +72,7 @@ function Diff({ path, before, after }: { path: string; before: string; after: st
             className={`${line} before:content-['+']`}
             style={{ color: terminalTheme.green, backgroundColor: "#62c07318" }}
           >
-            {text}
+            <LinkedText pieces={[{ text }]} />
           </ins>
         ))}
         {context(trailing)}
@@ -98,7 +97,7 @@ function Input({ input }: { input: TranscriptToolInput }) {
  * An opened tool call: its input, then what it answered as it printed it, marked when it
  * was an error and noted when the Transcript cut it short.
  */
-export function TranscriptTool({ item }: { item: ToolItem }) {
+export function TranscriptTool({ item }: { item: TranscriptToolItem }) {
   const { result } = item;
   return (
     <>

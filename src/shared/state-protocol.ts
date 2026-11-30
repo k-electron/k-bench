@@ -43,7 +43,7 @@ export interface SessionState {
    * conversation's file. False for a shell, and for a Claude Session launched before k-bench
    * followed transcripts, until it restarts.
    */
-  transcript: boolean;
+  hasTranscript: boolean;
 }
 
 /**

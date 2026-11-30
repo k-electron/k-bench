@@ -54,7 +54,9 @@
 #                   `many_turns`, 45 turns asking `made-up question 1` to `made-up
 #                   question 45`, each with a long reply, enough for three pages;
 #                   `markdown`, one turn whose reply is Markdown, with a heading, a list,
-#                   a code block, a web address, a file path and text that would be HTML
+#                   a code block, a quote holding a code block, a web address, a file
+#                   path and text that would be HTML; `links`, one turn whose thinking,
+#                   tool call and its output hold web addresses and a file path
 #   shrink-transcript
 #                   empties the conversation's file, as if it were replaced, then prints
 #                   `claude-stub shrank transcript`
@@ -252,14 +254,24 @@ write_section_many_turns() {
 }
 
 # One turn whose reply is Markdown: a heading, a list holding a file path, a TypeScript code
-# block, a web address and text that would be HTML. The reply's text is JSON-escaped here
+# block, a quote holding a shell code block, a web address and text that would be HTML. The reply's text is JSON-escaped here
 # already, since it spans lines.
 write_section_markdown() {
   record \
     "$(user_entry "Show me the made-up plan.")" \
     "$(printf '{"type":"assistant","uuid":"%s","parentUuid":null,"isSidechain":false,"sessionId":"%s","message":{"id":"msg_stub","role":"assistant","type":"message","model":"claude-stub","content":[{"type":"text","text":"%s"}],"stop_reason":"end_turn"}}' \
       "$(uuidgen | tr 'A-Z' 'a-z')" "$id" \
-      '## Made-up plan\n\n- Tidy the made-up notes\n- Read notes/plan.md again\n\n```ts\nconst answer = 42;\n```\n\nThe made-up guide is at https://links.k-bench.test/guide and <b>not html</b> stays text.')"
+      '## Made-up plan\n\n- Tidy the made-up notes\n- Read notes/plan.md again\n\n```ts\nconst answer = 42;\n```\n\n> Run the made-up check:\n>\n> ```sh\n> echo made-up-check\n> ```\n\nThe made-up guide is at https://links.k-bench.test/guide and <b>not html</b> stays text.')"
+}
+
+# One turn whose thinking, a Bash call and its output hold web addresses, beside a file path.
+write_section_links() {
+  record \
+    "$(user_entry "Where is the made-up report?")" \
+    '{"type":"assistant","uuid":"l-1","parentUuid":null,"message":{"id":"msg_stub","role":"assistant","content":[{"type":"thinking","thinking":"The made-up notes are at https://links.k-bench.test/notes.","signature":"c2ln"}]}}' \
+    "$(tool_use_entry toolu_kb_fetch Bash '{"command":"curl -s https://links.k-bench.test/status"}')" \
+    "$(tool_result_entry toolu_kb_fetch '"Made-up report at https://links.k-bench.test/report, saved to /project/report.txt"' false)" \
+    "$(assistant_entry "Found the made-up report.")"
 }
 
 # Claude Code's UserPromptSubmit, for the message in $1.

@@ -500,7 +500,7 @@ export class Service {
           bell: live.get(session.id)?.bell ?? false,
           activity: activityOf(session, live.get(session.id)),
           report: reports.get(session.id) ?? null,
-          transcript: session.kind === "claude" && session.transcriptPath !== null,
+          hasTranscript: session.kind === "claude" && session.transcriptPath !== null,
         })),
         rightPane: this.rightPane(workspace.id),
       })),

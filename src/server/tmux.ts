@@ -62,7 +62,7 @@ export interface LiveSession {
    * For a Claude Session, the transcript file Claude Code reported with that conversation
    * (`TRANSCRIPT_OPTION`): unchecked, and empty when it reported none.
    */
-  transcript: string;
+  transcriptPath: string;
 }
 
 const ACTIVITIES: readonly SessionActivity[] = ["working", "waiting", "idle"];
@@ -394,7 +394,7 @@ export class TmuxDriver {
           at = "",
           output = "",
           conversation = "",
-          ...transcript
+          ...transcriptPath
         ] = line.split("\t");
         return {
           id: name.slice(PREFIX.length),
@@ -403,7 +403,7 @@ export class TmuxDriver {
           activity: activityOf(activity),
           lastChange: Math.max(Number(at) || 0, Number(output) || 0),
           conversation,
-          transcript: transcript.join("\t"),
+          transcriptPath: transcriptPath.join("\t"),
         };
       });
   }

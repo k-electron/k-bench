@@ -1,6 +1,7 @@
 import type {
   TranscriptItem,
   TranscriptToolInput,
+  TranscriptToolItem,
   TranscriptTurn,
 } from "../shared/transcript-protocol.ts";
 
@@ -50,28 +51,28 @@ const RAW_LIMIT = 4_000;
 
 type Entry = Record<string, unknown>;
 
+/** `value` as a JSON object's fields, or undefined when it is anything else. */
+function entryOf(value: unknown): Entry | undefined {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Entry)
+    : undefined;
+}
+
 function parse(line: string): Entry | undefined {
   try {
-    const entry: unknown = JSON.parse(line);
-    return typeof entry === "object" && entry !== null && !Array.isArray(entry)
-      ? (entry as Entry)
-      : undefined;
+    return entryOf(JSON.parse(line));
   } catch {
     return undefined;
   }
 }
 
 function messageContent(entry: Entry): unknown {
-  const message = entry.message;
-  return typeof message === "object" && message !== null
-    ? (message as Entry).content
-    : undefined;
+  return entryOf(entry.message)?.content;
 }
 
 /** A content block's text, when it is a text block. */
 function textOf(block: unknown): string | undefined {
-  if (typeof block !== "object" || block === null) return undefined;
-  const { type, text } = block as Entry;
+  const { type, text } = entryOf(block) ?? {};
   return type === "text" && typeof text === "string" ? text : undefined;
 }
 
@@ -93,12 +94,7 @@ function promptOf(entry: Entry): string | undefined {
   if (!Array.isArray(content)) return undefined;
   const texts = content.map(textOf).filter((text) => text !== undefined);
   const others = content.filter((block) => textOf(block) === undefined);
-  const hasToolResult = others.some(
-    (block) =>
-      typeof block === "object" &&
-      block !== null &&
-      (block as Entry).type === "tool_result",
-  );
+  const hasToolResult = others.some((block) => entryOf(block)?.type === "tool_result");
   return texts.length > 0 && !hasToolResult ? texts.join("\n") : undefined;
 }
 
@@ -133,8 +129,6 @@ const SUMMARY_KEYS = [
   "query",
   "skill",
 ];
-
-type ToolItem = Extract<TranscriptItem, { kind: "tool" }>;
 
 function stringOf(value: unknown): string | undefined {
   return typeof value === "string" ? value : undefined;
@@ -185,8 +179,9 @@ function resultText(content: unknown): string {
  * tool the API runs itself, which makes the whole line show raw.
  */
 function assistantItem(block: unknown): TranscriptItem | undefined | null {
-  if (typeof block !== "object" || block === null) return null;
-  const { type, thinking, name, input } = block as Entry;
+  const entry = entryOf(block);
+  if (!entry) return null;
+  const { type, thinking, name, input } = entry;
   if (type === "text") {
     const reply = textOf(block) ?? "";
     return reply.trim() === "" ? undefined : { kind: "reply", text: reply };
@@ -197,10 +192,7 @@ function assistantItem(block: unknown): TranscriptItem | undefined | null {
   }
   if (type === "redacted_thinking") return undefined;
   if (type === "tool_use" && typeof name === "string") {
-    const fields =
-      typeof input === "object" && input !== null && !Array.isArray(input)
-        ? (input as Entry)
-        : {};
+    const fields = entryOf(input) ?? {};
     return {
       kind: "tool",
       name,
@@ -219,7 +211,7 @@ function assistantItem(block: unknown): TranscriptItem | undefined | null {
 function itemsOf(
   entry: Entry,
   line: string,
-  calls: Map<string, ToolItem>,
+  calls: Map<string, TranscriptToolItem>,
 ): TranscriptItem[] {
   if (typeof entry.type === "string" && BOOKKEEPING.has(entry.type)) return [];
   // A subagent's own conversation; its call and result are in the main one.
@@ -249,7 +241,7 @@ function itemsOf(
     for (const [index, call] of answers.entries()) {
       const block = content[index] as Entry;
       const full = resultText(block.content);
-      (call as ToolItem).result = {
+      (call as TranscriptToolItem).result = {
         text: full.slice(0, RESULT_LIMIT),
         isError: block.is_error === true,
         truncated: full.length > RESULT_LIMIT,
@@ -264,9 +256,9 @@ function itemsOf(
  * The turns `lines` hold, oldest first. Each starts at a message the owner sent and holds
  * everything up to the next; lines before the first such message form a turn of their own.
  */
-export function normalise(lines: string[]): TranscriptTurn[] {
+export function turnsOf(lines: string[]): TranscriptTurn[] {
   const turns: TranscriptTurn[] = [];
-  const calls = new Map<string, ToolItem>();
+  const calls = new Map<string, TranscriptToolItem>();
   const add = (items: TranscriptItem[]) => {
     if (items.length === 0) return;
     const last = turns.at(-1);
