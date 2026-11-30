@@ -17,8 +17,10 @@ import type { TerminalClient } from "./harness/terminal.ts";
 async function transcript(
   server: TestServer,
   sessionId: string,
+  before?: string,
 ): Promise<TranscriptPage> {
-  const response = await server.request(`/api/sessions/${sessionId}/transcript`);
+  const query = before === undefined ? "" : `?before=${encodeURIComponent(before)}`;
+  const response = await server.request(`/api/sessions/${sessionId}/transcript${query}`);
   expect(response.status).toBe(200);
   return (await response.json()) as TranscriptPage;
 }
@@ -141,5 +143,59 @@ describe("The Transcript route", () => {
       { description: "the Transcript to show the new conversation" },
     );
     expect(prompts).toEqual(["said after the clear"]);
+  });
+});
+
+describe("Paging back through a Transcript", () => {
+  /** The prompts of a page's turns, in order. */
+  function prompts(page: TranscriptPage): string[] {
+    if (page.status !== "ok") throw new Error(`answered ${page.status}`);
+    return page.turns.flatMap((turn) =>
+      turn.items.filter((item) => item.kind === "prompt").map((item) => item.text),
+    );
+  }
+
+  /** The cursor for the page before `page`, which the test needs there to be. */
+  function cursor(page: TranscriptPage): string {
+    if (page.status !== "ok" || page.before === null) throw new Error("no page before");
+    return page.before;
+  }
+
+  it("joins its pages with no turn lost or repeated, back to the first turn, whose page has no cursor", async () => {
+    const { server, workspace } = await boot();
+    const { claude, terminal } = await startedClaude(server, workspace.id);
+    await writeReadyMadeTranscript(terminal, "many_turns");
+
+    const pages: string[][] = [];
+    let page = await transcript(server, claude.id);
+    pages.unshift(prompts(page));
+    while (page.status === "ok" && page.before !== null) {
+      page = await transcript(server, claude.id, page.before);
+      pages.unshift(prompts(page));
+    }
+
+    expect(pages.length).toBeGreaterThanOrEqual(3);
+    expect(pages.flat()).toEqual(
+      Array.from({ length: 45 }, (_, i) => `made-up question ${i + 1}`),
+    );
+  });
+
+  it("answers changed for a cursor its conversation's file no longer reaches: once the conversation moved on, or the file shrank", async () => {
+    const { server, workspace } = await boot();
+    const { claude, terminal } = await startedClaude(server, workspace.id);
+    await writeReadyMadeTranscript(terminal, "many_turns");
+    const old = cursor(await transcript(server, claude.id));
+
+    // A new conversation that starts just as the old one did, so only the cursor's
+    // conversation tells them apart.
+    terminal.run("clear");
+    terminal.run("transcript many_turns");
+    await say(terminal, "a message in the new conversation");
+    expect(await transcript(server, claude.id, old)).toEqual({ status: "changed" });
+
+    const current = cursor(await transcript(server, claude.id));
+    terminal.run("shrink-transcript");
+    await terminal.waitForOutput("claude-stub shrank transcript");
+    expect(await transcript(server, claude.id, current)).toEqual({ status: "changed" });
   });
 });

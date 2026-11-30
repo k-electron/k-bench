@@ -578,17 +578,17 @@ export class Service {
   }
 
   /**
-   * The latest page of a Session's Transcript, read from the conversation's file its Claude
-   * Code reported, or why there is none. Reconciles first, so a conversation the Session
-   * moved to a moment ago is the one read.
+   * A page of a Session's Transcript, the latest or the one before the cursor `before`, read
+   * from the conversation's file its Claude Code reported, or why there is none. Reconciles
+   * first, so a conversation the Session moved to a moment ago is the one read.
    */
-  async transcriptPage(sessionId: string): Promise<TranscriptPage> {
+  async transcriptPage(sessionId: string, before?: string): Promise<TranscriptPage> {
     await this.reconciler.reconcile();
     const session = this.store.getSession(sessionId);
     if (!session) throw new ServiceError("not_found", "Unknown Session");
     if (session.kind === "shell") return { status: "shell" };
     if (session.transcriptPath === null) return { status: "restart" };
-    return readTranscriptPage(session.transcriptPath);
+    return readTranscriptPage(session.transcriptPath, before);
   }
 
   /** Whether the terminal WebSocket has a shell to attach to: a known Session that is running. */

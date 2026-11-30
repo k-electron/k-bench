@@ -46,11 +46,41 @@ export function Transcript({
     void loadHighlighter();
   }, []);
 
-  // It opens at the bottom, on the latest turns.
+  // Where the reader was just before earlier turns were added above, to keep them there.
+  const place = useRef<{ top: number; height: number } | null>(null);
+  // How many turns showed, so the first of them opens at the bottom, on the latest turns.
+  const shownTurns = useRef(0);
   useLayoutEffect(() => {
     const element = scroller.current;
-    if (element && pages.status === "ok") element.scrollTop = element.scrollHeight;
-  }, [pages]);
+    if (element && shownTurns.current === 0) element.scrollTop = element.scrollHeight;
+    else if (element && place.current) {
+      // Set outright, not added to, in case the browser kept the place itself.
+      const { top, height } = place.current;
+      element.scrollTop = top + element.scrollHeight - height;
+    }
+    place.current = null;
+    shownTurns.current = pages.turns.length;
+  }, [pages.turns]);
+
+  // Scrolling to within a screen of the top loads the turns before, until the first turn.
+  // Observing again after each page checks again, in case the page added didn't fill it.
+  const sentinel = useRef<HTMLDivElement>(null);
+  const { loadEarlier } = pages;
+  useEffect(() => {
+    const element = scroller.current;
+    if (!element || !sentinel.current) return;
+    const keepPlace = () => {
+      place.current = { top: element.scrollTop, height: element.scrollHeight };
+    };
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) loadEarlier(keepPlace);
+      },
+      { root: element, rootMargin: "100% 0px 0px 0px" },
+    );
+    observer.observe(sentinel.current);
+    return () => observer.disconnect();
+  }, [loadEarlier]);
 
   let body: ReactNode;
   if (pages.status === "loading") body = null;
@@ -59,9 +89,11 @@ export function Transcript({
   else {
     body = (
       <div className="flex flex-col gap-4 px-4 py-3 pr-12">
+        {!pages.atStart && <div ref={sentinel} className="h-px shrink-0" />}
         {pages.turns.map((turn, index) => (
-          // biome-ignore lint/suspicious/noArrayIndexKey: turns have no id, and a snapshot's never move
-          <div key={index} className="flex flex-col gap-2">
+          // Keyed by place from the end, which earlier turns added above don't change.
+          // biome-ignore lint/suspicious/noArrayIndexKey: turns have no id
+          <div key={pages.turns.length - index} className="flex flex-col gap-2">
             {turn.items.map((item, at) => (
               // biome-ignore lint/suspicious/noArrayIndexKey: items have no id of their own
               <TranscriptItemView key={at} item={item} />
