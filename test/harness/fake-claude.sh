@@ -50,9 +50,14 @@
 #                   conversation's file, which saves it, then prints `claude-stub wrote
 #                   transcript SECTION`. Sections: `basic`, two short turns with a long
 #                   bookkeeping line and an entry type k-bench doesn't know; `tools`, one
-#                   turn of thinking and tool calls (see write_section_tools); `markdown`,
-#                   one turn whose reply is Markdown, with a heading, a list, a code block, a
-#                   web address, a file path and text that would be HTML
+#                   turn of thinking and tool calls (see write_section_tools);
+#                   `many_turns`, 45 turns asking `made-up question 1` to `made-up
+#                   question 45`, each with a long reply, enough for three pages;
+#                   `markdown`, one turn whose reply is Markdown, with a heading, a list,
+#                   a code block, a web address, a file path and text that would be HTML
+#   shrink-transcript
+#                   empties the conversation's file, as if it were replaced, then prints
+#                   `claude-stub shrank transcript`
 #   (other)         is a message, one whole turn: UserPromptSubmit runs, the conversation is
 #                   saved, as Claude Code does once the first message is sent, with the
 #                   message and a made-up reply ("Made-up reply to: <message>") appended to
@@ -233,6 +238,19 @@ write_section_tools() {
     "$(assistant_entry "Checked the made-up project.")"
 }
 
+# 45 turns, `made-up question 1` to `made-up question 45`, each answered at a length that
+# wraps over several lines, so a Transcript needs three pages, each taller than a Pane, and
+# more than one read of the file for them.
+write_section_many_turns() {
+  turn=1
+  while [ "$turn" -le 45 ]; do
+    record \
+      "$(user_entry "made-up question $turn")" \
+      "$(assistant_entry "Made-up answer $turn:$(printf ' more made-up words%.0s' $(seq 80))")"
+    turn=$((turn + 1))
+  done
+}
+
 # One turn whose reply is Markdown: a heading, a list holding a file path, a TypeScript code
 # block, a web address and text that would be HTML. The reply's text is JSON-escaped here
 # already, since it spans lines.
@@ -330,6 +348,10 @@ while IFS= read -r line; do
       section=${line#transcript }
       "write_section_$section"
       echo "claude-stub wrote transcript $section"
+      ;;
+    shrink-transcript)
+      : >"$saved/$id.jsonl"
+      echo "claude-stub shrank transcript"
       ;;
     "print "*)
       end=$(($(date +%s) + ${line#print }))
