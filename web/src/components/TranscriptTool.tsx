@@ -1,12 +1,10 @@
 import type {
-  TranscriptItem,
   TranscriptToolInput,
+  TranscriptToolItem,
 } from "../../../src/shared/transcript-protocol.ts";
 import { TERMINAL_FONT_FAMILY, terminalTheme } from "../terminalLook";
 import { CodeBlock } from "./CodeBlock";
 import { LinkedText } from "./LinkedText";
-
-type ToolItem = Extract<TranscriptItem, { kind: "tool" }>;
 
 /** A text's lines; none for empty text, such as the file a Write creates. */
 function linesOf(text: string): string[] {
@@ -99,7 +97,7 @@ function Input({ input }: { input: TranscriptToolInput }) {
  * An opened tool call: its input, then what it answered as it printed it, marked when it
  * was an error and noted when the Transcript cut it short.
  */
-export function TranscriptTool({ item }: { item: ToolItem }) {
+export function TranscriptTool({ item }: { item: TranscriptToolItem }) {
   const { result } = item;
   return (
     <>

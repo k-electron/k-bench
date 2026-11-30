@@ -64,7 +64,7 @@ export function Transcript({
 }) {
   const root = useRef<HTMLElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
-  const pages = useTranscriptPages(session.id, session.transcript);
+  const pages = useTranscriptPages(session.id, session.hasTranscript);
 
   useEffect(() => {
     root.current?.focus();

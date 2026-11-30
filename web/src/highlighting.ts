@@ -2,16 +2,16 @@ import { useEffect, useState } from "react";
 import type { ThemedToken } from "shiki/core";
 
 /**
- * Code highlighting for a Transcript, kept out of the page's first load: `highlighter.ts`,
+ * Code highlighting for a Transcript, kept out of the page's first load: `shikiHighlighter.ts`,
  * and shiki with it, is fetched only once a Transcript opens (`loadHighlighter`) or a code
  * block asks.
  */
 
-let highlighter: Promise<typeof import("./highlighter")> | undefined;
+let highlighter: Promise<typeof import("./shikiHighlighter")> | undefined;
 
 /** Starts the highlighter loading, once; a Transcript calls it as it opens. */
-export function loadHighlighter(): Promise<typeof import("./highlighter")> {
-  highlighter ??= import("./highlighter").then((module) => {
+export function loadHighlighter(): Promise<typeof import("./shikiHighlighter")> {
+  highlighter ??= import("./shikiHighlighter").then((module) => {
     module.warmUp();
     return module;
   });

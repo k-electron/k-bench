@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import type { TranscriptItem } from "../../../src/shared/transcript-protocol.ts";
 import { CodeBlock } from "./CodeBlock";
 import { CopyButton } from "./CopyButton";
-import { Markdown } from "./LazyMarkdown";
+import { LazyMarkdown } from "./LazyMarkdown";
 import { LinkedText } from "./LinkedText";
 import { TranscriptTool } from "./TranscriptTool";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./ui/collapsible";
@@ -38,14 +38,14 @@ export function TranscriptItemView({ item }: { item: TranscriptItem }) {
     case "prompt":
       return (
         <div className="flex max-w-full flex-col items-end gap-0.5 self-end">
-          <Markdown text={item.text} className="rounded-lg bg-muted px-3 py-2" />
+          <LazyMarkdown text={item.text} className="rounded-lg bg-muted px-3 py-2" />
           <CopyButton text={item.text} label="Copy message" />
         </div>
       );
     case "reply":
       return (
         <div className="flex flex-col items-start gap-0.5">
-          <Markdown text={item.text} className="w-full" />
+          <LazyMarkdown text={item.text} className="w-full" />
           <CopyButton text={item.text} label="Copy reply" />
         </div>
       );

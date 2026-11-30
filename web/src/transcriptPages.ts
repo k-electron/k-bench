@@ -56,7 +56,7 @@ function shown(page: TranscriptPage | undefined): Fetched {
  * The Transcript of the Session `sessionId`, as of when it opened: a snapshot, which
  * reopening refreshes. It fetches the latest page as it opens, and each page before on
  * `loadEarlier`, through the cursor the page after answered. `available` is the Session's
- * `transcript` state: without it the Session needs a restart, which is answered without
+ * `hasTranscript` state: without it the Session needs a restart, which is answered without
  * asking the server.
  */
 export function useTranscriptPages(

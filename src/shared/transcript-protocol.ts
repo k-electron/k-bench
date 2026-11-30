@@ -46,6 +46,9 @@ export type TranscriptItem =
   /** An entry the reader doesn't recognise, or a line that isn't JSON, as it was. Shown folded. */
   | { kind: "raw"; json: string };
 
+/** A tool call item. */
+export type TranscriptToolItem = Extract<TranscriptItem, { kind: "tool" }>;
+
 /**
  * A message the owner sent and everything up to their next one. A page's first turn may
  * start with no prompt, when the conversation's file starts with something else.

@@ -1,7 +1,7 @@
 import { type FileHandle, open } from "node:fs/promises";
-import { basename } from "node:path";
+import { basename, isAbsolute } from "node:path";
 import type { TranscriptPage } from "../shared/transcript-protocol.ts";
-import { isTurnStart, normalise } from "./transcript-entries.ts";
+import { isTurnStart, turnsOf } from "./transcript-entries.ts";
 import { readLinesBackward } from "./transcript-pager.ts";
 
 /*
@@ -11,23 +11,38 @@ import { readLinesBackward } from "./transcript-pager.ts";
  * items (`transcript-entries.ts`).
  */
 
+/** The conversation a transcript file at `path` holds: Claude Code names it for it. */
+function conversationOf(path: string): string {
+  return basename(path, ".jsonl");
+}
+
+/**
+ * The transcript file a hook reported for `conversation`, or null unless it is an absolute
+ * path to a file named for the conversation, `<conversation>.jsonl` (ADR-0005: anything else
+ * is ignored, never guessed at). k-bench never builds the path itself.
+ */
+export function transcriptFileOf(conversation: string, reported: string): string | null {
+  return isAbsolute(reported) && basename(reported) === `${conversation}.jsonl`
+    ? reported
+    : null;
+}
+
 /** About how many turns a page holds. */
 export const TURNS_PER_PAGE = 20;
 
 /**
  * A cursor is where a page starts in its conversation's file, which Claude Code only ever
- * appends to, so it keeps pointing at the same turn. It names the conversation too (the
- * file's name, `<conversation>.jsonl`), so a cursor from before a `/clear` is never read
+ * appends to, so it keeps pointing at the same turn. It names the conversation too, so a cursor from before a `/clear` is never read
  * against the new conversation's file.
  */
 function cursorFor(path: string, offset: number): string {
-  return `${basename(path, ".jsonl")}:${offset}`;
+  return `${conversationOf(path)}:${offset}`;
 }
 
 /** The offset a cursor holds for the file at `path`, or undefined if it isn't one for it. */
 function offsetOf(path: string, cursor: string): number | undefined {
   const at = cursor.lastIndexOf(":");
-  if (cursor.slice(0, at) !== basename(path, ".jsonl")) return undefined;
+  if (cursor.slice(0, at) !== conversationOf(path)) return undefined;
   const offset = Number(cursor.slice(at + 1));
   return Number.isSafeInteger(offset) && offset > 0 ? offset : undefined;
 }
@@ -67,7 +82,7 @@ export async function readTranscriptPage(
     );
     return {
       status: "ok",
-      turns: normalise(lines),
+      turns: turnsOf(lines),
       before: start > 0 ? cursorFor(path, start) : null,
     };
   } catch {

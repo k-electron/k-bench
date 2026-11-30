@@ -1,20 +1,9 @@
-import { basename, isAbsolute } from "node:path";
 import type { Store } from "./store.ts";
 import type { LiveSession, TmuxDriver } from "./tmux.ts";
+import { transcriptFileOf } from "./transcript.ts";
 
 /** A conversation ID as Claude Code makes them. Anything else a hook reports is ignored. */
 const CONVERSATION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-/**
- * The transcript file a hook reported for `conversation`, or null unless it is an absolute
- * path to a file named for the conversation (ADR-0005: anything else is ignored, never
- * guessed at). k-bench never builds the path itself.
- */
-function transcriptOf(conversation: string, reported: string): string | null {
-  return isAbsolute(reported) && basename(reported) === `${conversation}.jsonl`
-    ? reported
-    : null;
-}
 
 /**
  * Compares the store with what is alive in tmux (ADR-0002). A Session in the store with no
@@ -60,7 +49,7 @@ export class Reconciler {
         this.store.setConversation(
           id,
           session.conversation,
-          transcriptOf(session.conversation, session.transcript),
+          transcriptFileOf(session.conversation, session.transcriptPath),
         );
       }
       // Order matters: a Session no longer starting already has its store row.
