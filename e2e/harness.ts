@@ -174,6 +174,35 @@ export class AppPage {
     });
   }
 
+  /**
+   * The Transcript toggle in the left or right Pane's label bar, for the Session the Pane
+   * shows; pressed while its Transcript is open. In the Phone layout it is
+   * `extraKey("Transcript")` instead.
+   */
+  transcriptToggle(side: "left" | "right"): Locator {
+    return this.pane(side).getByRole("button", { name: "Transcript", exact: true });
+  }
+
+  /** The Transcript open over the named Session's terminal, in a Pane or the Phone layout. */
+  transcript(sessionName: string): Locator {
+    return this.page.getByRole("region", {
+      name: `Transcript ${sessionName}`,
+      exact: true,
+    });
+  }
+
+  /** Closes the named Session's open Transcript with its ✕. */
+  async closeTranscript(sessionName: string): Promise<void> {
+    await this.transcript(sessionName)
+      .getByRole("button", { name: "Close Transcript", exact: true })
+      .click();
+  }
+
+  /** The text box a terminal types into, which has the keyboard while the terminal does. */
+  terminalInput(terminal: Locator): Locator {
+    return terminal.getByRole("textbox", { name: "Terminal input" });
+  }
+
   /** A tab in the right Pane's tab bar: "Worker", or an Other Session's name. */
   rightTab(name: string): Locator {
     return this.pane("right").getByRole("tab", { name, exact: true });
