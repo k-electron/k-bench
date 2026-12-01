@@ -153,8 +153,10 @@ function serverConfiguration(): string[][] {
     ["set", "-g", "mouse", "on"],
     ["set", "-g", "set-clipboard", "on"],
     // Passes OSC 52 copies out to the browser terminal, and terminal hyperlinks (OSC 8), which
-    // tmux otherwise strips, so the browser can open them as Links.
-    ["set", "-g", "terminal-features[100]", "xterm*:clipboard:hyperlinks"],
+    // tmux otherwise strips, so the browser can open them as Links. `sync` wraps each full
+    // redraw in synchronized output (DEC mode 2026), so the browser terminal draws it in one
+    // frame and says when it has ended (`web/src/components/TerminalView.tsx`).
+    ["set", "-g", "terminal-features[100]", "xterm*:clipboard:hyperlinks:sync"],
     ["set", "-g", "history-limit", "50000"],
     // One line of History per wheel report, so a phone's swipe can follow the finger line
     // by line. The web app sends several reports per desktop wheel step to keep that feel

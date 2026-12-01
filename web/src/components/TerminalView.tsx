@@ -78,6 +78,36 @@ function onTerminalInput(
   };
 }
 
+/**
+ * A soft reset (DECSTR), then the start of a synchronized update (DEC mode 2026): what goes
+ * before tmux's redraw when it replaces a screen an earlier attach drew. Not a full reset
+ * (RIS): that swaps xterm.js's screen buffer, and a swap empties the drawn screen at once,
+ * synchronized update or not.
+ */
+const RESET_AND_HOLD_FRAMES = new TextEncoder().encode("\x1b[!p\x1b[?2026h");
+
+/**
+ * The first output of a new attach, `bytes`, prefixed so that it replaces the screen an
+ * earlier attach drew with no frame drawn in between. tmux's redraw arrives over several
+ * messages, the first of them clearing the screen, so clearing at once and then writing
+ * would draw an empty terminal. Instead the reset and the start of a synchronized update go
+ * in the same write as the output: xterm.js keeps showing the old screen until tmux ends
+ * its redraw's own synchronized update (its `sync` terminal feature, `src/server/tmux.ts`),
+ * then draws the new screen whole. Should that end never come, xterm.js draws anyway after
+ * a second.
+ *
+ * The swap relies on xterm.js still being on the alternate screen, where tmux put it, so that
+ * tmux's switch to it on attach swaps nothing. A Transcript's pause drops the connection
+ * before tmux can leave it; a dropped connection may not have, and then may draw one empty
+ * frame.
+ */
+function replacingScreen(bytes: Uint8Array): Uint8Array {
+  const joined = new Uint8Array(RESET_AND_HOLD_FRAMES.length + bytes.length);
+  joined.set(RESET_AND_HOLD_FRAMES);
+  joined.set(bytes, RESET_AND_HOLD_FRAMES.length);
+  return joined;
+}
+
 /** Decodes the payload of an OSC 52 clipboard write (`<targets>;<base64>`), or undefined. */
 function clipboardText(data: string): string | undefined {
   const payload = data.slice(data.indexOf(";") + 1);
@@ -278,14 +308,13 @@ export function TerminalView({
         });
         subscription = connection.subscribe({
           output: (bytes) => {
-            if (stale) terminal.reset();
+            terminal.write(stale ? replacingScreen(bytes) : bytes);
             stale = false;
-            terminal.write(bytes);
           },
           reconnecting: (on) => {
             setReconnecting(on);
             typedLine.current?.clear(); // a fresh line for the keyboard
-            if (!on) terminal.reset(); // tmux is about to redraw the whole screen
+            if (!on) stale = true; // tmux is about to redraw the whole screen
           },
         });
       };
