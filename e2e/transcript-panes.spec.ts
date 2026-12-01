@@ -106,3 +106,27 @@ test("after a /clear, opening the Transcript shows only the new conversation", a
   await expect(app.transcript("Prime")).toContainText("said after the clear");
   await expect(app.transcript("Prime")).not.toContainText("said before the clear");
 });
+
+test("clicking the dimmed strip of its Session above the Transcript closes it, back to the terminal with the keyboard", async ({
+  app,
+  kbench,
+  page,
+}) => {
+  await openProject(app, kbench);
+  const terminal = app.terminal("Prime");
+  await app.runCommand(terminal, "before the strip", "heard: before the strip");
+  await app.transcriptToggle("left").click();
+  await expect(app.transcript("Prime")).toBeVisible();
+
+  // The strip is the top 32 px of the Pane's terminal area.
+  const area = await terminal.boundingBox();
+  if (!area) throw new Error("the terminal should show");
+  await page.mouse.click(area.x + area.width / 2, area.y + 16);
+
+  await expect(app.transcript("Prime")).toHaveCount(0);
+  await expect(terminal).toContainText("heard: before the strip");
+  await expect(app.terminalInput(terminal)).toBeFocused();
+  await page.keyboard.type("after the strip");
+  await page.keyboard.press("Enter");
+  await expect(terminal).toContainText("claude-stub heard: after the strip");
+});

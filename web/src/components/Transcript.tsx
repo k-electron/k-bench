@@ -51,9 +51,13 @@ function placeIn(scroller: HTMLElement): Place {
 
 /**
  * A Claude Session's Transcript, over its terminal: it fills the nearest positioned element
- * around it, which is exactly the terminal's area, and follows its size. The terminal stays
- * underneath, paused by the caller. It takes the keyboard as it opens, and Esc, its ✕ or the control
- * that opened it closes it (`onClose`), handing the keyboard back to the terminal.
+ * around it, which is exactly the terminal's area, and follows its size. Its text is on a
+ * sheet laid 32 px below the top of that area, over a scrim, so a dimmed strip of the
+ * terminal stays in view above it. Hand-built: shadcn's Sheet is a modal over the whole page,
+ * and this covers only its Pane, leaving the other Pane in use. The terminal stays
+ * underneath, paused by the caller, so the strip shows its screen frozen. It takes the
+ * keyboard as it opens, and Esc, its ✕, the strip or the control that opened it closes it
+ * (`onClose`), handing the keyboard back to the terminal.
  */
 export function Transcript({
   session,
@@ -70,8 +74,9 @@ export function Transcript({
     root.current?.focus();
   }, []);
 
-  // Markdown and code highlighting arrive with the first Transcript opened, never with the
-  // terminal.
+  // Markdown and code highlighting are usually already loading, started at idle once a Claude
+  // Session's terminal is shown (preloadReading.ts). A Transcript opened before then starts them
+  // itself; neither ever holds up the terminal.
   useEffect(() => {
     void loadMarkdown();
     void loadHighlighter();
@@ -166,7 +171,7 @@ export function Transcript({
   else if (pages.turns.length === 0) body = <PaneNotice>No messages yet.</PaneNotice>;
   else {
     body = (
-      <div className="flex flex-col gap-4 px-4 py-3 pr-12">
+      <div className="flex flex-col gap-4 px-4 pt-1 pb-3">
         {earlierFailed && (
           <p role="status" className="text-center text-xs text-muted-foreground">
             Earlier turns couldn't be loaded. Scroll up to try again.
@@ -193,7 +198,6 @@ export function Transcript({
       aria-label={`Transcript ${session.name}`}
       tabIndex={-1}
       className="absolute inset-0 z-10 flex flex-col text-sm outline-none"
-      style={{ backgroundColor: TERMINAL_BACKGROUND }}
       onKeyDown={(event) => {
         if (event.key !== "Escape") return;
         event.preventDefault();
@@ -201,35 +205,41 @@ export function Transcript({
         onClose();
       }}
     >
-      <IconButton
-        label="Close Transcript"
-        className="absolute top-2 right-3 z-10 bg-background/80"
-        onClick={onClose}
-      >
-        <XIcon />
-      </IconButton>
-      {/* Anything the reader does in it lets go of the latest turn, so what it opens stays put. */}
-      {/* biome-ignore lint/a11y/noStaticElementInteractions: it only notes the reader's place; the controls inside are their own */}
+      {/* The scrim dims the terminal's frozen screen, and the strip of it above the sheet
+          closes the Transcript. Pointers only: the ✕ and Esc are the accessible close. */}
+      <div aria-hidden className="absolute inset-0 bg-black/50" onClick={onClose} />
       <div
-        ref={scroller}
-        className="min-h-0 flex-1 overflow-y-auto [overflow-anchor:none]"
-        onScroll={onScroll}
-        onPointerDown={notePlace}
-        onWheel={(event) => {
-          notePlace();
-          if (event.deltaY < 0) movedUp();
-        }}
-        onKeyDown={notePlace}
-        onTouchStart={(event) => {
-          touchY.current = event.touches[0]?.clientY ?? null;
-        }}
-        onTouchMove={(event) => {
-          const y = event.touches[0]?.clientY;
-          if (touchY.current !== null && y !== undefined && y > touchY.current + 8)
-            movedUp();
-        }}
+        className="relative mt-8 flex min-h-0 flex-1 flex-col overflow-hidden rounded-t-xl shadow-[0_-4px_24px_rgb(0_0_0/0.6)]"
+        style={{ backgroundColor: TERMINAL_BACKGROUND }}
       >
-        {body}
+        <div className="flex h-9 shrink-0 items-center justify-end px-2">
+          <IconButton label="Close Transcript" onClick={onClose}>
+            <XIcon />
+          </IconButton>
+        </div>
+        {/* Anything the reader does in it lets go of the latest turn, so what it opens stays put. */}
+        {/* biome-ignore lint/a11y/noStaticElementInteractions: it only notes the reader's place; the controls inside are their own */}
+        <div
+          ref={scroller}
+          className="min-h-0 flex-1 overflow-y-auto [overflow-anchor:none] [scrollbar-color:oklch(1_0_0/20%)_transparent] [scrollbar-width:thin]"
+          onScroll={onScroll}
+          onPointerDown={notePlace}
+          onWheel={(event) => {
+            notePlace();
+            if (event.deltaY < 0) movedUp();
+          }}
+          onKeyDown={notePlace}
+          onTouchStart={(event) => {
+            touchY.current = event.touches[0]?.clientY ?? null;
+          }}
+          onTouchMove={(event) => {
+            const y = event.touches[0]?.clientY;
+            if (touchY.current !== null && y !== undefined && y > touchY.current + 8)
+              movedUp();
+          }}
+        >
+          {body}
+        </div>
       </div>
     </section>
   );

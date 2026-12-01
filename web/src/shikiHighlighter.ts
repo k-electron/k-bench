@@ -4,9 +4,10 @@ import { createJavaScriptRegexEngine } from "shiki/engine/javascript";
 
 /**
  * Highlights code by language with shiki. Only `highlighting.ts` imports it, and only with
- * `import()`, so shiki stays out of the page's first load and arrives once a Transcript
- * opens. Each language's grammar is its own chunk, fetched the first time a code block in
- * it shows. Everything is bundled: k-bench never fetches a grammar or theme from elsewhere.
+ * `import()`, so shiki stays out of the page's first load and arrives at idle once a Claude
+ * Session is shown, or as a Transcript opens. Each language's grammar is its own chunk,
+ * fetched the first time a code block in it shows. Everything is bundled: k-bench never
+ * fetches a grammar or theme from elsewhere.
  */
 
 /** The theme the colours come from; the Transcript keeps its own background. */
