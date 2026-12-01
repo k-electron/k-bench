@@ -49,6 +49,32 @@ test("both Panes' Transcripts open at once, and a Tab switch, another Workspace 
   await expect(app.transcript("Prime")).toHaveCount(0);
 });
 
+test("changing to the Phone layout and back closes a Pane's Transcript, back to its live terminal", async ({
+  app,
+  kbench,
+  page,
+}) => {
+  await openProject(app, kbench);
+  await app.transcriptToggle("left").click();
+  await expect(app.transcript("Prime")).toBeVisible();
+
+  const desktop = page.viewportSize();
+  if (!desktop) throw new Error("no viewport");
+  await page.setViewportSize({ width: 412, height: desktop.height });
+  // The Phone layout shows no Panes.
+  await expect(app.pane("left")).toHaveCount(0);
+  await page.setViewportSize(desktop);
+
+  await expect(app.terminalIn("left", "Prime")).toBeVisible();
+  await expect(app.transcript("Prime")).toHaveCount(0);
+  await expect(app.transcriptToggle("left")).toHaveAttribute("aria-pressed", "false");
+  await app.runCommand(
+    app.terminal("Prime"),
+    "after the layouts",
+    "heard: after the layouts",
+  );
+});
+
 test("a Session that becomes Stopped keeps its open Transcript", async ({
   app,
   kbench,

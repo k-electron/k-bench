@@ -87,8 +87,10 @@ export function useTranscript(
       setSlot(slot, { open: null, closing: null });
     }
   }, [slot, sessionId]);
-  // A slot that stops being drawn, with its layout, leaves nothing closing for when it is back.
-  useEffect(() => () => transcriptClosed(slot), [slot]);
+  // A slot that stops being drawn, with its layout, closes its Transcript at once, so the
+  // layout coming back finds the terminal. (Under StrictMode this also runs as the slot is first
+  // drawn, when it has no Transcript yet.)
+  useEffect(() => () => setSlot(slot, { open: null, closing: null }), [slot]);
   const open = sessionId !== undefined && state.open === sessionId;
   const drawn = open || (sessionId !== undefined && state.closing === sessionId);
   return { open, drawn, opening: state.opening };
