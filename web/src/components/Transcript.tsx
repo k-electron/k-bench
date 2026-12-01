@@ -55,8 +55,9 @@ function placeIn(scroller: HTMLElement): Place {
  * sheet laid 32 px below the top of that area, over a scrim, so a dimmed strip of the
  * terminal stays in view above it. Hand-built: shadcn's Sheet is a modal over the whole page,
  * and this covers only its Pane, leaving the other Pane in use. The terminal stays
- * underneath, paused by the caller, so the strip shows its screen frozen. It takes the keyboard as it opens, and Esc, its ✕ or the control
- * that opened it closes it (`onClose`), handing the keyboard back to the terminal.
+ * underneath, paused by the caller, so the strip shows its screen frozen. It takes the
+ * keyboard as it opens, and Esc, its ✕, the strip or the control that opened it closes it
+ * (`onClose`), handing the keyboard back to the terminal.
  */
 export function Transcript({
   session,
@@ -219,7 +220,7 @@ export function Transcript({
         {/* biome-ignore lint/a11y/noStaticElementInteractions: it only notes the reader's place; the controls inside are their own */}
         <div
           ref={scroller}
-          className="min-h-0 flex-1 overflow-y-auto [overflow-anchor:none]"
+          className="min-h-0 flex-1 overflow-y-auto [overflow-anchor:none] [scrollbar-color:oklch(1_0_0/20%)_transparent] [scrollbar-width:thin]"
           onScroll={onScroll}
           onPointerDown={notePlace}
           onWheel={(event) => {
