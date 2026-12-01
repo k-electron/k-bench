@@ -125,12 +125,15 @@ test("showing another Tab closes its Pane's Transcript at once, with none left o
   await app.transcriptToggle("right").click();
   await expect(app.transcript("Worker")).toBeVisible();
 
+  // Any Transcript in the Pane: one left sliding away would be named for the Session now shown.
   const recording = await app.recordFrames(
-    (document, { transcript, terminal }) => ({
-      transcript: document.querySelector(`[aria-label="${transcript}"]`) !== null,
+    (document, { pane, terminal }) => ({
+      transcript:
+        document.querySelector(`[aria-label="${pane}"] [aria-label^="Transcript "]`) !==
+        null,
       shell: document.querySelector(`[aria-label="${terminal}"]`) !== null,
     }),
-    { transcript: "Transcript Worker", terminal: "Terminal session 1" },
+    { pane: "Right Pane", terminal: "Terminal session 1" },
   );
   await app.rightTab("session 1").click();
   await expect(app.terminalIn("right", "session 1")).toBeVisible();
