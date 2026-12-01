@@ -1,5 +1,6 @@
 import { XIcon } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef } from "react";
+import { cn } from "@/lib/utils";
 import type { SessionState } from "../../../src/shared/state-protocol.ts";
 import { loadHighlighter } from "../highlighting";
 import { TERMINAL_BACKGROUND } from "../terminalLook";
@@ -8,6 +9,7 @@ import { IconButton } from "./IconButton";
 import { loadMarkdown } from "./LazyMarkdown";
 import { PaneNotice } from "./Pane";
 import { TranscriptItemView } from "./TranscriptItem";
+import { Spinner } from "./ui/spinner";
 
 /** What an open Transcript says instead of turns, by why it has none. */
 const NOTICES: Record<Exclude<TranscriptPages["status"], "ok" | "loading">, string> = {
@@ -53,8 +55,10 @@ function placeIn(scroller: HTMLElement): Place {
  * A Claude Session's Transcript, over its terminal: it fills the nearest positioned element
  * around it, which is exactly the terminal's area, and follows its size. Its text is on a
  * sheet laid 32 px below the top of that area, over a scrim, so a dimmed strip of the
- * terminal stays in view above it. Hand-built: shadcn's Sheet is a modal over the whole page,
- * and this covers only its Pane, leaving the other Pane in use. The terminal stays
+ * terminal stays in view above it. The scrim shows from the owner's press, and the sheet only
+ * once it has turns or a notice to show, so it never shows empty: a load that takes a moment
+ * shows a loading status on the scrim instead. Hand-built: shadcn's Sheet is a modal over the
+ * whole page, and this covers only its Pane, leaving the other Pane in use. The terminal stays
  * underneath, paused by the caller, so the strip shows its screen frozen. It takes the
  * keyboard as it opens, and Esc, its ✕, the strip or the control that opened it closes it
  * (`onClose`), handing the keyboard back to the terminal.
@@ -165,6 +169,9 @@ export function Transcript({
     return () => observer.disconnect();
   }, [loadEarlier]);
 
+  // The sheet shows once it has something to show: the first page of turns, or a notice.
+  const sheetShown = pages.status !== "loading";
+
   let body: ReactNode;
   if (pages.status === "loading") body = null;
   else if (pages.status !== "ok") body = <PaneNotice>{NOTICES[pages.status]}</PaneNotice>;
@@ -208,8 +215,23 @@ export function Transcript({
       {/* The scrim dims the terminal's frozen screen, and the strip of it above the sheet
           closes the Transcript. Pointers only: the ✕ and Esc are the accessible close. */}
       <div aria-hidden className="absolute inset-0 bg-black/50" onClick={onClose} />
+      {!sheetShown && (
+        // In the region from the press, so something always names what is happening, but
+        // drawn only once the load has taken a moment, so a quick one doesn't flash it.
+        <div className="pointer-events-none absolute inset-0 flex animate-in items-center justify-center fade-in-0 fill-mode-both delay-150">
+          <Spinner
+            aria-label="Loading Transcript"
+            className="size-6 text-muted-foreground"
+          />
+        </div>
+      )}
       <div
-        className="relative mt-8 flex min-h-0 flex-1 flex-col overflow-hidden rounded-t-xl shadow-[0_-4px_24px_rgb(0_0_0/0.6)]"
+        // Laid out but not drawn until it has something to show; the press still focused the
+        // region, so Esc closes it meanwhile.
+        className={cn(
+          "relative mt-8 flex min-h-0 flex-1 flex-col overflow-hidden rounded-t-xl shadow-[0_-4px_24px_rgb(0_0_0/0.6)]",
+          !sheetShown && "invisible",
+        )}
         style={{ backgroundColor: TERMINAL_BACKGROUND }}
       >
         <div className="flex h-9 shrink-0 items-center justify-end px-2">

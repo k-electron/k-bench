@@ -63,7 +63,10 @@ export function useTranscriptPages(
   sessionId: string,
   available: boolean,
 ): TranscriptPages {
-  const [fetched, setFetched] = useState<Fetched>(LOADING);
+  // Without a transcript, the notice shows at once, not after a frame of loading.
+  const [fetched, setFetched] = useState<Fetched>(
+    available ? LOADING : { ...LOADING, status: "restart" },
+  );
   // The cursor of the page before being fetched, so it is asked for once.
   const fetching = useRef<string | null>(null);
 
