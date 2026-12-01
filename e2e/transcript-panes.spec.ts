@@ -130,3 +130,35 @@ test("clicking the dimmed strip of its Session above the Transcript closes it, b
   await page.keyboard.press("Enter");
   await expect(terminal).toContainText("claude-stub heard: after the strip");
 });
+
+test("toggling the Transcript twice quickly leaves it as toggled, with Esc still closing a reopened one", async ({
+  app,
+  kbench,
+  page,
+}) => {
+  await openProject(app, kbench);
+  const terminal = app.terminal("Prime");
+  const toggle = app.transcriptToggle("left");
+  const transcript = app.transcript("Prime");
+  await app.runCommand(terminal, "before the toggles", "heard: before the toggles");
+
+  // Opened and closed again straight away: closed, back to the terminal with the keyboard.
+  await toggle.click();
+  await toggle.click();
+  await expect(transcript).toHaveCount(0);
+  await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  await expect(app.terminalInput(terminal)).toBeFocused();
+  await app.runCommand(terminal, "after closing", "heard: after closing");
+
+  // Closed and opened again straight away: open, with the keyboard, so Esc closes it.
+  await toggle.click();
+  await expect(transcript).toBeVisible();
+  await toggle.click();
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  await expect(transcript).toBeVisible();
+  await expect(transcript).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(transcript).toHaveCount(0);
+  await expect(app.terminalInput(terminal)).toBeFocused();
+});

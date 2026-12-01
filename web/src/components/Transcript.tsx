@@ -62,21 +62,38 @@ function placeIn(scroller: HTMLElement): Place {
  * underneath, paused by the caller, so the strip shows its screen frozen. It takes the
  * keyboard as it opens, and Esc, its ✕, the strip or the control that opened it closes it
  * (`onClose`), handing the keyboard back to the terminal.
+ *
+ * The scrim fades in from the press and the sheet slides up once it has something to show;
+ * `closing`, after the owner closed it, the sheet slides back down and the scrim fades out,
+ * and nothing in it can be pressed or focused. Both are transitions, so toggling it again
+ * mid-way turns them back from where they are. With reduced motion on, the sheet fades too.
+ * Opened again while still closing (a new `opening`), it is fresh, as any open is: fetched
+ * again, folded, on the latest turn.
  */
 export function Transcript({
   session,
+  opening = 0,
+  closing = false,
   onClose,
+  onClosed,
 }: {
   session: SessionState;
+  /** Which opening of its slot's Transcript this is; it changes as it opens again. */
+  opening?: number;
+  /** Whether the owner has closed it, and it is only still drawn while it slides away. */
+  closing?: boolean;
   onClose: () => void;
+  /** Called once, closing, it has slid away and can stop being drawn. */
+  onClosed?: () => void;
 }) {
   const root = useRef<HTMLElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
-  const pages = useTranscriptPages(session.id, session.hasTranscript);
+  const pages = useTranscriptPages(session.id, session.hasTranscript, opening);
 
+  // As it opens, and as it opens again while still closing.
   useEffect(() => {
-    root.current?.focus();
-  }, []);
+    if (!closing) root.current?.focus();
+  }, [closing]);
 
   // Markdown and code highlighting are usually already loading, started at idle once a Claude
   // Session's terminal is shown (preloadReading.ts). A Transcript opened before then starts them
@@ -91,6 +108,11 @@ export function Transcript({
   // above. Kept here, not left to the browser's scroll anchoring, which WebKit, and so every
   // iPhone browser, may not have.
   const place = useRef<Place>({ stuck: true });
+  // Opened again, it goes back to the latest turn, as its turns are fetched afresh.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new opening is what resets it
+  useEffect(() => {
+    place.current = { stuck: true };
+  }, [opening]);
   // Where keeping the place last scrolled to. Its own scrolls are reported a frame later,
   // when the turns may have moved again, so they never note a place.
   const scrolledTo = useRef<number | null>(null);
@@ -186,9 +208,14 @@ export function Transcript({
         )}
         {!pages.atStart && <div ref={sentinel} className="h-px shrink-0" />}
         {pages.turns.map((turn, index) => (
-          // Keyed by place from the end, which earlier turns added above don't change.
-          // biome-ignore lint/suspicious/noArrayIndexKey: turns have no id
-          <div key={pages.turns.length - index} data-turn className="flex flex-col gap-2">
+          // Keyed by place from the end, which earlier turns added above don't change, and
+          // by opening, so a Transcript opened again starts folded.
+          <div
+            // biome-ignore lint/suspicious/noArrayIndexKey: turns have no id
+            key={`${opening} ${pages.turns.length - index}`}
+            data-turn
+            className="flex flex-col gap-2"
+          >
             {turn.items.map((item, at) => (
               // biome-ignore lint/suspicious/noArrayIndexKey: items have no id of their own
               <TranscriptItemView key={at} item={item} />
@@ -204,7 +231,13 @@ export function Transcript({
       ref={root}
       aria-label={`Transcript ${session.name}`}
       tabIndex={-1}
-      className="absolute inset-0 z-10 flex flex-col text-sm outline-none"
+      // Closing, a press falls through to the terminal, which already has its Session back.
+      inert={closing}
+      // Clipped, so the sheet slid below its area isn't drawn over what is below it.
+      className={cn(
+        "absolute inset-0 z-10 flex flex-col overflow-hidden text-sm outline-none",
+        closing && "pointer-events-none",
+      )}
       onKeyDown={(event) => {
         if (event.key !== "Escape") return;
         event.preventDefault();
@@ -214,8 +247,19 @@ export function Transcript({
     >
       {/* The scrim dims the terminal's frozen screen, and the strip of it above the sheet
           closes the Transcript. Pointers only: the ✕ and Esc are the accessible close. */}
-      <div aria-hidden className="absolute inset-0 bg-black/50" onClick={onClose} />
-      {!sheetShown && (
+      <div
+        aria-hidden
+        className={cn(
+          "absolute inset-0 bg-black/50 transition-opacity starting:opacity-0",
+          closing ? "opacity-0 duration-180 ease-in" : "duration-220 ease-out",
+        )}
+        onClick={onClose}
+        // It fades out alongside the sheet, so its end is the close's.
+        onTransitionEnd={(event) => {
+          if (closing && event.target === event.currentTarget) onClosed?.();
+        }}
+      />
+      {!sheetShown && !closing && (
         // In the region from the press, so something always names what is happening, but
         // drawn only once the load has taken a moment, so a quick one doesn't flash it.
         <div className="pointer-events-none absolute inset-0 flex animate-in items-center justify-center fade-in-0 fill-mode-both delay-150">
@@ -227,10 +271,15 @@ export function Transcript({
       )}
       <div
         // Laid out but not drawn until it has something to show; the press still focused the
-        // region, so Esc closes it meanwhile.
+        // region, so Esc closes it meanwhile. Until then, and once closing, it waits below its
+        // area (or, with reduced motion, transparent), so showing it slides it up.
         className={cn(
-          "relative mt-8 flex min-h-0 flex-1 flex-col overflow-hidden rounded-t-xl shadow-[0_-4px_24px_rgb(0_0_0/0.6)]",
+          "relative mt-8 flex min-h-0 flex-1 flex-col overflow-hidden rounded-t-xl shadow-[0_-4px_24px_rgb(0_0_0/0.6)] transition-[translate,opacity]",
           !sheetShown && "invisible",
+          sheetShown && !closing
+            ? "starting:translate-y-full motion-reduce:starting:translate-y-0 motion-reduce:starting:opacity-0"
+            : "translate-y-full motion-reduce:translate-y-0 motion-reduce:opacity-0",
+          closing ? "duration-180 ease-in" : "duration-220 ease-out",
         )}
         style={{ backgroundColor: TERMINAL_BACKGROUND }}
       >

@@ -57,11 +57,14 @@ function shown(page: TranscriptPage | undefined): Fetched {
  * reopening refreshes. It fetches the latest page as it opens, and each page before on
  * `loadEarlier`, through the cursor the page after answered. `available` is the Session's
  * `hasTranscript` state: without it the Session needs a restart, which is answered without
- * asking the server.
+ * asking the server. A new `opening`, the Transcript opened again while it was still closing,
+ * fetches it afresh, keeping what it shows until the new page replaces it, so it never shows
+ * empty.
  */
 export function useTranscriptPages(
   sessionId: string,
   available: boolean,
+  opening = 0,
 ): TranscriptPages {
   // Without a transcript, the notice shows at once, not after a frame of loading.
   const [fetched, setFetched] = useState<Fetched>(
@@ -69,14 +72,19 @@ export function useTranscriptPages(
   );
   // The cursor of the page before being fetched, so it is asked for once.
   const fetching = useRef<string | null>(null);
+  // What was last fetched for. Fetching for it again, on a new opening, keeps what it shows.
+  const fetchedFor = useRef(`${available} ${sessionId}`);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new opening fetches again
   useEffect(() => {
+    fetching.current = null;
     if (!available) {
       setFetched({ ...LOADING, status: "restart" });
       return;
     }
     let current = true;
-    setFetched(LOADING);
+    if (fetchedFor.current !== `${available} ${sessionId}`) setFetched(LOADING);
+    fetchedFor.current = `${available} ${sessionId}`;
     api.transcript(sessionId).then(
       (page) => {
         if (current) setFetched(shown(page));
@@ -88,7 +96,7 @@ export function useTranscriptPages(
     return () => {
       current = false;
     };
-  }, [sessionId, available]);
+  }, [sessionId, available, opening]);
 
   const before = fetched.status === "ok" ? fetched.before : null;
   const loadEarlier = useCallback(() => {
