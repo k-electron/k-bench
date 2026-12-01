@@ -6,6 +6,8 @@ Add notes under Unreleased as you change things. `pnpm release <version>` moves 
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-11-30
+
 ### Added
 
 - Open a Claude Session's Transcript, a sheet over its terminal, to read, select and copy its Claude conversation, from the latest turns back to its start. Restart a Claude Session started before this release to see its Transcript.
@@ -196,7 +198,8 @@ First public release. k-bench is a web app, reachable only on the owner's tailne
 - A README and a [user guide](https://github.com/k-electron/k-bench/blob/main/docs/guide/README.md): setup (Tailscale and its HTTPS certificates, installing, updating, uninstalling), daily use, using k-bench with Claude Code, and troubleshooting.
 - Requirements: macOS, Node 26 or later, tmux and Tailscale with HTTPS certificates enabled.
 
-[Unreleased]: https://github.com/k-electron/k-bench/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/k-electron/k-bench/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/k-electron/k-bench/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/k-electron/k-bench/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/k-electron/k-bench/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/k-electron/k-bench/compare/v0.6.0...v0.7.0
