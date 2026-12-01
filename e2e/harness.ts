@@ -215,6 +215,19 @@ export class AppPage {
       .click();
   }
 
+  /**
+   * Clicks, or with `tap` taps, the dimmed strip of `terminal`'s Session above its open
+   * Transcript: the top 32 px of the terminal's area.
+   */
+  async pressTranscriptStrip(terminal: Locator, { tap = false } = {}): Promise<void> {
+    const area = await terminal.boundingBox();
+    if (!area) throw new Error("the terminal should show");
+    const x = area.x + area.width / 2;
+    const y = area.y + 16;
+    if (tap) await this.page.touchscreen.tap(x, y);
+    else await this.page.mouse.click(x, y);
+  }
+
   /** The text box a terminal types into, which has the keyboard while the terminal does. */
   terminalInput(terminal: Locator): Locator {
     return terminal.getByRole("textbox", { name: "Terminal input" });

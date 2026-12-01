@@ -17,26 +17,26 @@ export type TranscriptSlot = "left" | "right" | "phone";
 
 /**
  * A slot's Transcript: the Session it is open for, the Session whose Transcript is still drawn
- * closing after the owner closed it, and which opening it is. Replaced whole on any change, so
- * it serves as the store's snapshot.
+ * closing after the owner closed it, and how many times it has opened. Replaced whole on any
+ * change, so it serves as the store's snapshot.
  */
 interface SlotState {
   open: string | null;
   closing: string | null;
-  opening: number;
+  timesOpened: number;
 }
 
 /**
  * The longest a closing Transcript stays drawn. It normally goes as its close animation
- * (180 ms, in `Transcript.tsx`) ends, with `transcriptClosed`; this is for an animation that
- * never runs or ends, such as in a tab the browser isn't drawing.
+ * (180 ms, in `Transcript.tsx`) ends, with `finishTranscriptClose`; this is for an animation
+ * that never runs or ends, such as in a browser tab that isn't being drawn.
  */
 const CLOSING_MS = 400;
 
 const slots: Record<TranscriptSlot, SlotState> = {
-  left: { open: null, closing: null, opening: 0 },
-  right: { open: null, closing: null, opening: 0 },
-  phone: { open: null, closing: null, opening: 0 },
+  left: { open: null, closing: null, timesOpened: 0 },
+  right: { open: null, closing: null, timesOpened: 0 },
+  phone: { open: null, closing: null, timesOpened: 0 },
 };
 /** Each slot's pending end to its closing Transcript. */
 const closingTimers: Partial<Record<TranscriptSlot, ReturnType<typeof setTimeout>>> = {};
@@ -48,14 +48,14 @@ function setSlot(slot: TranscriptSlot, change: Partial<SlotState>): void {
   if (
     now.open === next.open &&
     now.closing === next.closing &&
-    now.opening === next.opening
+    now.timesOpened === next.timesOpened
   ) {
     return;
   }
   clearTimeout(closingTimers[slot]);
   delete closingTimers[slot];
   if (next.closing !== null) {
-    closingTimers[slot] = setTimeout(() => transcriptClosed(slot), CLOSING_MS);
+    closingTimers[slot] = setTimeout(() => finishTranscriptClose(slot), CLOSING_MS);
   }
   slots[slot] = next;
   for (const listener of listeners) listener();
@@ -67,16 +67,25 @@ function subscribe(listener: () => void): () => void {
 }
 
 /**
- * `slot`'s Transcript, for the Session `sessionId` it shows (undefined for none): `open`
- * while it is open, `drawn` while it is open or still closing, and `opening`, which changes
- * each time it opens, even again while it is still closing. Once the slot shows another
- * Session, or none, its Transcript closes at once, so coming back to the Session finds its
- * terminal.
+ * A slot's Transcript, for the Session the slot shows: `open` while it is open, `drawn` while
+ * it is open or still closing, and `timesOpened`, which changes each time it opens, even again
+ * while it is still closing.
+ */
+export interface SlotTranscript {
+  open: boolean;
+  drawn: boolean;
+  timesOpened: number;
+}
+
+/**
+ * `slot`'s Transcript, for the Session `sessionId` it shows (undefined for none). Once the
+ * slot shows another Session, or none, or stops being drawn with its layout, its Transcript
+ * closes at once, so coming back finds the terminal.
  */
 export function useTranscript(
   slot: TranscriptSlot,
   sessionId: string | undefined,
-): { open: boolean; drawn: boolean; opening: number } {
+): SlotTranscript {
   const state = useSyncExternalStore(subscribe, () => slots[slot]);
   useEffect(() => {
     const now = slots[slot];
@@ -87,13 +96,12 @@ export function useTranscript(
       setSlot(slot, { open: null, closing: null });
     }
   }, [slot, sessionId]);
-  // A slot that stops being drawn, with its layout, closes its Transcript at once, so the
-  // layout coming back finds the terminal. (Under StrictMode this also runs as the slot is first
-  // drawn, when it has no Transcript yet.)
+  // As the slot stops being drawn, with its layout. Under StrictMode this also runs as the
+  // slot is first drawn, when it has no Transcript yet.
   useEffect(() => () => setSlot(slot, { open: null, closing: null }), [slot]);
   const open = sessionId !== undefined && state.open === sessionId;
   const drawn = open || (sessionId !== undefined && state.closing === sessionId);
-  return { open, drawn, opening: state.opening };
+  return { open, drawn, timesOpened: state.timesOpened };
 }
 
 /**
@@ -103,7 +111,11 @@ export function useTranscript(
 export function toggleTranscript(slot: TranscriptSlot, sessionId: string): void {
   if (slots[slot].open === sessionId) closeTranscript(slot);
   else
-    setSlot(slot, { open: sessionId, closing: null, opening: slots[slot].opening + 1 });
+    setSlot(slot, {
+      open: sessionId,
+      closing: null,
+      timesOpened: slots[slot].timesOpened + 1,
+    });
 }
 
 /** The owner's close of `slot`'s open Transcript, which it lets slide away. */
@@ -112,7 +124,7 @@ export function closeTranscript(slot: TranscriptSlot): void {
   if (open !== null) setSlot(slot, { open: null, closing: open });
 }
 
-/** Stops drawing `slot`'s closing Transcript: its close animation has ended. */
-export function transcriptClosed(slot: TranscriptSlot): void {
+/** Stops drawing `slot`'s closing Transcript, once its close animation has ended. */
+export function finishTranscriptClose(slot: TranscriptSlot): void {
   if (slots[slot].closing !== null) setSlot(slot, { closing: null });
 }

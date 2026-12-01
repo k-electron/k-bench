@@ -108,6 +108,15 @@
 }
 
 /*
+ * A Transcript's scroller (`web/src/components/Transcript.tsx`) has a thin, muted scrollbar.
+ * Its colour is inherited, so its code blocks and tables set theirs back below.
+ */
+.transcript-scroller {
+  scrollbar-color: oklch(1 0 0 / 20%) transparent;
+  scrollbar-width: thin;
+}
+
+/*
  * Markdown in a Transcript (`web/src/components/Markdown.tsx`): Tailwind resets headings,
  * lists and the rest to plain text, so they get their look back here.
  */
@@ -157,7 +166,7 @@
   & :where(hr) {
     @apply my-3;
   }
-  /* The Transcript's thin, muted scrollbar is inherited; code and tables keep the dark default. */
+  /* Code and tables keep the dark default scrollbar, not the Transcript's muted one. */
   & :where(pre, table) {
     scrollbar-color: auto;
   }

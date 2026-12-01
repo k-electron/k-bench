@@ -15,7 +15,11 @@ import { cn } from "@/lib/utils";
 import { sessionsByRole } from "../../../src/shared/session-roles.ts";
 import type { SessionState, WorkspaceState } from "../../../src/shared/state-protocol.ts";
 import type { PhoneView as View } from "../phoneView";
-import { closeTranscript, transcriptClosed } from "../transcriptView";
+import {
+  closeTranscript,
+  finishTranscriptClose,
+  type SlotTranscript,
+} from "../transcriptView";
 import type { HintMarker } from "../workspaces";
 import { SessionIcon } from "./SessionIcon";
 import { SessionMarker } from "./SessionMarker";
@@ -264,7 +268,7 @@ export function PhoneView({
   /** Every Workspace, for the folder picker of a Missing one's Change folder. */
   workspaces: WorkspaceState[];
   /** Whether the Session's Transcript is open, and whether it is drawn: open, or closing. */
-  transcript: { open: boolean; drawn: boolean; opening: number };
+  transcript: SlotTranscript;
 }) {
   const { workspace, session } = view;
   if (!workspace) {
@@ -292,10 +296,10 @@ export function PhoneView({
       {session && transcript.drawn && (
         <Transcript
           session={session}
-          opening={transcript.opening}
+          timesOpened={transcript.timesOpened}
           closing={!transcript.open}
           onClose={() => closeTranscript("phone")}
-          onClosed={() => transcriptClosed("phone")}
+          onClosed={() => finishTranscriptClose("phone")}
         />
       )}
     </div>

@@ -77,10 +77,7 @@ test("tapping the dimmed strip of its Session above the Transcript closes it, wi
   await app.extraKey("Transcript").tap();
   await expect(app.transcript("Prime")).toBeVisible();
 
-  // The strip is the top 32 px of the terminal's area.
-  const area = await terminal.boundingBox();
-  if (!area) throw new Error("the terminal should show");
-  await app.page.touchscreen.tap(area.x + area.width / 2, area.y + 16);
+  await app.pressTranscriptStrip(terminal, { tap: true });
 
   await expect(app.transcript("Prime")).toHaveCount(0);
   await expect(app.extraKey("Transcript")).toHaveAttribute("aria-pressed", "false");

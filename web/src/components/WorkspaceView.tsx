@@ -3,8 +3,9 @@ import { type ReactNode, useRef, useState } from "react";
 import type { SessionState, WorkspaceState } from "../../../src/shared/state-protocol.ts";
 import {
   closeTranscript,
+  finishTranscriptClose,
+  type SlotTranscript,
   toggleTranscript,
-  transcriptClosed,
   useTranscript,
 } from "../transcriptView";
 import type { PaneContent, Side, WorkspaceView as View } from "../workspaceView";
@@ -168,7 +169,7 @@ export function WorkspaceView({
       ? content.session.id
       : undefined;
   };
-  const transcript: Record<Side, ReturnType<typeof useTranscript>> = {
+  const transcript: Record<Side, SlotTranscript> = {
     left: useTranscript("left", shownIn("left")),
     right: useTranscript("right", shownIn("right")),
   };
@@ -237,10 +238,10 @@ export function WorkspaceView({
             {content.kind === "session" && transcript[side].drawn && (
               <Transcript
                 session={content.session}
-                opening={transcript[side].opening}
+                timesOpened={transcript[side].timesOpened}
                 closing={!transcript[side].open}
                 onClose={() => closeTranscript(side)}
-                onClosed={() => transcriptClosed(side)}
+                onClosed={() => finishTranscriptClose(side)}
               />
             )}
           </div>

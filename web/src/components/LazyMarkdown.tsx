@@ -3,13 +3,13 @@ import { cn } from "@/lib/utils";
 
 /**
  * `Markdown`, kept out of the page's first load with markdown-it and DOMPurify: it is fetched
- * by `loadMarkdown`, at idle once a Claude Session is shown or as a Transcript opens if that
- * comes first, and until it arrives the text shows as it was written.
+ * by `loadMarkdown` (when: `preloadReading.ts`), and until it arrives the text shows as it was
+ * written.
  */
 
 let markdown: Promise<typeof import("./Markdown")> | undefined;
 
-/** Starts `Markdown` loading, once; called at idle and as a Transcript opens. */
+/** Starts `Markdown` loading, once. */
 export function loadMarkdown(): Promise<typeof import("./Markdown")> {
   markdown ??= import("./Markdown");
   return markdown;

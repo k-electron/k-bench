@@ -2,11 +2,10 @@ import { XIcon } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { cn } from "@/lib/utils";
 import type { SessionState } from "../../../src/shared/state-protocol.ts";
-import { loadHighlighter } from "../highlighting";
+import { loadReading } from "../preloadReading";
 import { TERMINAL_BACKGROUND } from "../terminalLook";
 import { type TranscriptPages, useTranscriptPages } from "../transcriptPages";
 import { IconButton } from "./IconButton";
-import { loadMarkdown } from "./LazyMarkdown";
 import { PaneNotice } from "./Pane";
 import { TranscriptItemView } from "./TranscriptItem";
 import { Spinner } from "./ui/spinner";
@@ -67,41 +66,36 @@ function placeIn(scroller: HTMLElement): Place {
  * `closing`, after the owner closed it, the sheet slides back down and the scrim fades out,
  * and nothing in it can be pressed or focused. Both are transitions, so toggling it again
  * mid-way turns them back from where they are. With reduced motion on, the sheet fades too.
- * Opened again while still closing (a new `opening`), it is fresh, as any open is: fetched
- * again, folded, on the latest turn.
+ * Opened again while still closing (`timesOpened` changes), it is fresh, as any open is:
+ * fetched again, folded, on the latest turn.
  */
 export function Transcript({
   session,
-  opening = 0,
-  closing = false,
+  timesOpened,
+  closing,
   onClose,
   onClosed,
 }: {
   session: SessionState;
-  /** Which opening of its slot's Transcript this is; it changes as it opens again. */
-  opening?: number;
+  /** How many times its slot's Transcript has opened; it changes as it opens again. */
+  timesOpened: number;
   /** Whether the owner has closed it, and it is only still drawn while it slides away. */
-  closing?: boolean;
+  closing: boolean;
   onClose: () => void;
   /** Called once, closing, it has slid away and can stop being drawn. */
-  onClosed?: () => void;
+  onClosed: () => void;
 }) {
   const root = useRef<HTMLElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
-  const pages = useTranscriptPages(session.id, session.hasTranscript, opening);
+  const pages = useTranscriptPages(session.id, session.hasTranscript, timesOpened);
 
   // As it opens, and as it opens again while still closing.
   useEffect(() => {
     if (!closing) root.current?.focus();
   }, [closing]);
 
-  // Markdown and code highlighting are usually already loading, started at idle once a Claude
-  // Session's terminal is shown (preloadReading.ts). A Transcript opened before then starts them
-  // itself; neither ever holds up the terminal.
-  useEffect(() => {
-    void loadMarkdown();
-    void loadHighlighter();
-  }, []);
+  // When Markdown and highlighting load: preloadReading.ts.
+  useEffect(loadReading, []);
 
   // The reader's place, kept as the turns change height after they are drawn (Markdown and
   // highlighting arrive late, folds open, the Pane is resized) and as earlier turns are added
@@ -109,10 +103,10 @@ export function Transcript({
   // iPhone browser, may not have.
   const place = useRef<Place>({ stuck: true });
   // Opened again, it goes back to the latest turn, as its turns are fetched afresh.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a new opening is what resets it
+  // biome-ignore lint/correctness/useExhaustiveDependencies: opening again is what resets it
   useEffect(() => {
     place.current = { stuck: true };
-  }, [opening]);
+  }, [timesOpened]);
   // Where keeping the place last scrolled to. Its own scrolls are reported a frame later,
   // when the turns may have moved again, so they never note a place.
   const scrolledTo = useRef<number | null>(null);
@@ -212,10 +206,10 @@ export function Transcript({
         {!pages.atStart && <div ref={sentinel} className="h-px shrink-0" />}
         {pages.turns.map((turn, index) => (
           // Keyed by place from the end, which earlier turns added above don't change, and
-          // by opening, so a Transcript opened again starts folded.
+          // by times opened, so a Transcript opened again starts folded.
           <div
             // biome-ignore lint/suspicious/noArrayIndexKey: turns have no id
-            key={`${opening} ${pages.turns.length - index}`}
+            key={`${timesOpened} ${pages.turns.length - index}`}
             data-turn
             className="flex flex-col gap-2"
           >
@@ -249,7 +243,7 @@ export function Transcript({
         }}
         // It fades out alongside the sheet, so its end is the close's.
         onTransitionEnd={(event) => {
-          if (closing && event.target === event.currentTarget) onClosed?.();
+          if (closing && event.target === event.currentTarget) onClosed();
         }}
       />
       <section
@@ -301,7 +295,7 @@ export function Transcript({
           {/* biome-ignore lint/a11y/noStaticElementInteractions: it only notes the reader's place; the controls inside are their own */}
           <div
             ref={scroller}
-            className="min-h-0 flex-1 overflow-y-auto [overflow-anchor:none] [scrollbar-color:oklch(1_0_0/20%)_transparent] [scrollbar-width:thin]"
+            className="min-h-0 flex-1 overflow-y-auto transcript-scroller [overflow-anchor:none]"
             onScroll={onScroll}
             onPointerDown={notePlace}
             onWheel={(event) => {

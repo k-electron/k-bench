@@ -144,10 +144,7 @@ test("clicking the dimmed strip of its Session above the Transcript closes it, b
   await app.transcriptToggle("left").click();
   await expect(app.transcript("Prime")).toBeVisible();
 
-  // The strip is the top 32 px of the Pane's terminal area.
-  const area = await terminal.boundingBox();
-  if (!area) throw new Error("the terminal should show");
-  await page.mouse.click(area.x + area.width / 2, area.y + 16);
+  await app.pressTranscriptStrip(terminal);
 
   await expect(app.transcript("Prime")).toHaveCount(0);
   await expect(terminal).toContainText("heard: before the strip");

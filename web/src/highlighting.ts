@@ -3,13 +3,13 @@ import type { ThemedToken } from "shiki/core";
 
 /**
  * Code highlighting for a Transcript, kept out of the page's first load: `shikiHighlighter.ts`,
- * and shiki with it, is fetched by `loadHighlighter`, at idle once a Claude Session is shown,
- * or as a Transcript opens or a code block asks if that comes first.
+ * and shiki with it, is fetched by `loadHighlighter` (when: `preloadReading.ts`), or as a code
+ * block asks if that comes first.
  */
 
 let highlighter: Promise<typeof import("./shikiHighlighter")> | undefined;
 
-/** Starts the highlighter loading, once; called at idle and as a Transcript opens. */
+/** Starts the highlighter loading, once. */
 export function loadHighlighter(): Promise<typeof import("./shikiHighlighter")> {
   highlighter ??= import("./shikiHighlighter").then((module) => {
     module.warmUp();
