@@ -1,7 +1,8 @@
 import { RotateCcwIcon } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { useActions } from "@/useAppState";
 import type { SessionState } from "../../../src/shared/state-protocol.ts";
+import { preloadReadingWhenIdle } from "../preloadReading";
 import { TERMINAL_BACKGROUND } from "../terminalLook";
 import { TerminalView } from "./TerminalView";
 import { Button } from "./ui/button";
@@ -32,6 +33,11 @@ export function Pane({
   paused,
   starting = false,
 }: PaneProps) {
+  const showsClaudeTerminal = session.kind === "claude" && session.status === "running";
+  useEffect(() => {
+    if (showsClaudeTerminal) preloadReadingWhenIdle();
+  }, [showsClaudeTerminal]);
+
   return (
     <section
       aria-label={`Terminal ${session.name}`}
