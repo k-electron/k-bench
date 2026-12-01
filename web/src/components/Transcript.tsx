@@ -191,6 +191,9 @@ export function Transcript({
     return () => observer.disconnect();
   }, [loadEarlier]);
 
+  // Its close is quicker than its open, and eases in where the open eases out.
+  const transition = closing ? "duration-180 ease-in" : "duration-220 ease-out";
+
   // The sheet shows once it has something to show: the first page of turns, or a notice.
   const sheetShown = pages.status !== "loading";
 
@@ -227,91 +230,98 @@ export function Transcript({
   }
 
   return (
-    <section
-      ref={root}
-      aria-label={`Transcript ${session.name}`}
-      tabIndex={-1}
-      // Closing, a press falls through to the terminal, which already has its Session back.
-      inert={closing}
-      // Clipped, so the sheet slid below its area isn't drawn over what is below it.
-      className={cn(
-        "absolute inset-0 z-10 flex flex-col overflow-hidden text-sm outline-none",
-        closing && "pointer-events-none",
-      )}
-      onKeyDown={(event) => {
-        if (event.key !== "Escape") return;
-        event.preventDefault();
-        event.stopPropagation();
-        onClose();
-      }}
-    >
+    <>
       {/* The scrim dims the terminal's frozen screen, and the strip of it above the sheet
-          closes the Transcript. Pointers only: the ✕ and Esc are the accessible close. */}
+          closes the Transcript. Pointers only: the ✕ and Esc are the accessible close. It is
+          outside the region, so while it fades out, closing, it still takes a press and does
+          nothing with it: the press never reaches the terminal. It never takes the keyboard
+          either, which stays where it is. */}
       <div
         aria-hidden
         className={cn(
-          "absolute inset-0 bg-black/50 transition-opacity starting:opacity-0",
-          closing ? "opacity-0 duration-180 ease-in" : "duration-220 ease-out",
+          "absolute inset-0 z-10 bg-black/50 transition-opacity starting:opacity-0",
+          closing && "opacity-0",
+          transition,
         )}
-        onClick={onClose}
+        onMouseDown={(event) => event.preventDefault()}
+        onClick={() => {
+          if (!closing) onClose();
+        }}
         // It fades out alongside the sheet, so its end is the close's.
         onTransitionEnd={(event) => {
           if (closing && event.target === event.currentTarget) onClosed?.();
         }}
       />
-      {!sheetShown && !closing && (
-        // In the region from the press, so something always names what is happening, but
-        // drawn only once the load has taken a moment, so a quick one doesn't flash it.
-        <div className="pointer-events-none absolute inset-0 flex animate-in items-center justify-center fade-in-0 fill-mode-both delay-150">
-          <Spinner
-            aria-label="Loading Transcript"
-            className="size-6 text-muted-foreground"
-          />
-        </div>
-      )}
-      <div
-        // Laid out but not drawn until it has something to show; the press still focused the
-        // region, so Esc closes it meanwhile. Until then, and once closing, it waits below its
-        // area (or, with reduced motion, transparent), so showing it slides it up.
-        className={cn(
-          "relative mt-8 flex min-h-0 flex-1 flex-col overflow-hidden rounded-t-xl shadow-[0_-4px_24px_rgb(0_0_0/0.6)] transition-[translate,opacity]",
-          !sheetShown && "invisible",
-          sheetShown && !closing
-            ? "starting:translate-y-full motion-reduce:starting:translate-y-0 motion-reduce:starting:opacity-0"
-            : "translate-y-full motion-reduce:translate-y-0 motion-reduce:opacity-0",
-          closing ? "duration-180 ease-in" : "duration-220 ease-out",
-        )}
-        style={{ backgroundColor: TERMINAL_BACKGROUND }}
+      <section
+        ref={root}
+        aria-label={`Transcript ${session.name}`}
+        tabIndex={-1}
+        // Closing, nothing in it can be pressed or focused.
+        inert={closing}
+        // Clipped, so the sheet slid below its area isn't drawn over what is below it. Only
+        // the sheet takes a press; around it, the scrim underneath does.
+        className="pointer-events-none absolute inset-0 z-10 flex flex-col overflow-hidden text-sm outline-none"
+        onKeyDown={(event) => {
+          if (event.key !== "Escape") return;
+          event.preventDefault();
+          event.stopPropagation();
+          onClose();
+        }}
       >
-        <div className="flex h-9 shrink-0 items-center justify-end px-2">
-          <IconButton label="Close Transcript" onClick={onClose}>
-            <XIcon />
-          </IconButton>
-        </div>
-        {/* Anything the reader does in it lets go of the latest turn, so what it opens stays put. */}
-        {/* biome-ignore lint/a11y/noStaticElementInteractions: it only notes the reader's place; the controls inside are their own */}
+        {!sheetShown && !closing && (
+          // In the region from the press, so something always names what is happening, but
+          // drawn only once the load has taken a moment, so a quick one doesn't flash it.
+          <div className="pointer-events-none absolute inset-0 flex animate-in items-center justify-center fade-in-0 fill-mode-both delay-150">
+            <Spinner
+              aria-label="Loading Transcript"
+              className="size-6 text-muted-foreground"
+            />
+          </div>
+        )}
         <div
-          ref={scroller}
-          className="min-h-0 flex-1 overflow-y-auto [overflow-anchor:none] [scrollbar-color:oklch(1_0_0/20%)_transparent] [scrollbar-width:thin]"
-          onScroll={onScroll}
-          onPointerDown={notePlace}
-          onWheel={(event) => {
-            notePlace();
-            if (event.deltaY < 0) movedUp();
-          }}
-          onKeyDown={notePlace}
-          onTouchStart={(event) => {
-            touchY.current = event.touches[0]?.clientY ?? null;
-          }}
-          onTouchMove={(event) => {
-            const y = event.touches[0]?.clientY;
-            if (touchY.current !== null && y !== undefined && y > touchY.current + 8)
-              movedUp();
-          }}
+          // Laid out but not drawn until it has something to show; the press still focused the
+          // region, so Esc closes it meanwhile. Until then, and once closing, it waits below its
+          // area (or, with reduced motion, transparent), so showing it slides it up.
+          className={cn(
+            "pointer-events-auto relative mt-8 flex min-h-0 flex-1 flex-col overflow-hidden rounded-t-xl shadow-[0_-4px_24px_rgb(0_0_0/0.6)] transition-[translate,opacity]",
+            !sheetShown && "invisible",
+            sheetShown && !closing
+              ? "starting:translate-y-full motion-reduce:starting:translate-y-0 motion-reduce:starting:opacity-0"
+              : "translate-y-full motion-reduce:translate-y-0 motion-reduce:opacity-0",
+            transition,
+          )}
+          style={{ backgroundColor: TERMINAL_BACKGROUND }}
         >
-          {body}
+          <div className="flex h-9 shrink-0 items-center justify-end px-2">
+            <IconButton label="Close Transcript" onClick={onClose}>
+              <XIcon />
+            </IconButton>
+          </div>
+          {/* Anything the reader does in it lets go of the latest turn, so what it opens stays put. */}
+          {/* biome-ignore lint/a11y/noStaticElementInteractions: it only notes the reader's place; the controls inside are their own */}
+          <div
+            ref={scroller}
+            className="min-h-0 flex-1 overflow-y-auto [overflow-anchor:none] [scrollbar-color:oklch(1_0_0/20%)_transparent] [scrollbar-width:thin]"
+            onScroll={onScroll}
+            onPointerDown={notePlace}
+            onWheel={(event) => {
+              notePlace();
+              if (event.deltaY < 0) movedUp();
+            }}
+            onKeyDown={notePlace}
+            onTouchStart={(event) => {
+              touchY.current = event.touches[0]?.clientY ?? null;
+            }}
+            onTouchMove={(event) => {
+              const y = event.touches[0]?.clientY;
+              if (touchY.current !== null && y !== undefined && y > touchY.current + 8)
+                movedUp();
+            }}
+          >
+            {body}
+          </div>
         </div>
-      </div>
-    </section>
+      </section>
+    </>
   );
 }
