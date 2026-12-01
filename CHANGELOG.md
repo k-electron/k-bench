@@ -8,7 +8,7 @@ Add notes under Unreleased as you change things. `pnpm release <version>` moves 
 
 ### Added
 
-- Open a Claude Session's Transcript to read, select and copy its Claude conversation, from the latest turns back to its start, on a sheet over the Session that a click or tap on the dimmed strip of the Session above it closes. Restart a Claude Session started before this release to see its Transcript.
+- Open a Claude Session's Transcript, a sheet over its terminal, to read, select and copy its Claude conversation, from the latest turns back to its start. Restart a Claude Session started before this release to see its Transcript.
 
 ### Changed
 
