@@ -96,8 +96,10 @@ const RESET_AND_HOLD_FRAMES = new TextEncoder().encode("\x1b[!p\x1b[?2026h");
  * then draws the new screen whole. Should that end never come, xterm.js draws anyway after
  * a second.
  *
- * The earlier attach left xterm.js on the alternate screen, where tmux keeps it, so tmux's
- * switch to it on attach swaps nothing.
+ * The swap relies on xterm.js still being on the alternate screen, where tmux put it, so that
+ * tmux's switch to it on attach swaps nothing. A Transcript's pause drops the connection
+ * before tmux can leave it; a dropped connection may not have, and then may draw one empty
+ * frame.
  */
 function replacingScreen(bytes: Uint8Array): Uint8Array {
   const joined = new Uint8Array(RESET_AND_HOLD_FRAMES.length + bytes.length);
