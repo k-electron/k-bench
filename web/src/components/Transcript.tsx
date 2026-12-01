@@ -212,7 +212,7 @@ export function Transcript({
       {/* biome-ignore lint/a11y/noStaticElementInteractions: it only notes the reader's place; the controls inside are their own */}
       <div
         ref={scroller}
-        className="min-h-0 flex-1 overflow-y-auto [overflow-anchor:none]"
+        className="min-h-0 flex-1 overflow-y-auto [overflow-anchor:none] [scrollbar-color:oklch(1_0_0/20%)_transparent] [scrollbar-width:thin]"
         onScroll={onScroll}
         onPointerDown={notePlace}
         onWheel={(event) => {
