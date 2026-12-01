@@ -52,7 +52,8 @@ export interface TerminalListener {
   output(bytes: Uint8Array): void;
   /**
    * True when the connection dropped and is retrying; false once it is back. tmux redraws
-   * the whole screen on every attach, so a view clears itself when this turns false.
+   * the whole screen on every attach, so a view replaces its screen with the output that
+   * follows.
    */
   reconnecting(on: boolean): void;
   /** The Session was deleted or its shell exited: the connection will not retry. */
