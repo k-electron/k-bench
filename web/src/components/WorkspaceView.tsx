@@ -1,7 +1,13 @@
 import { ScrollTextIcon } from "lucide-react";
 import { type ReactNode, useRef, useState } from "react";
 import type { SessionState, WorkspaceState } from "../../../src/shared/state-protocol.ts";
-import { closeTranscript, toggleTranscript, useTranscriptOpen } from "../transcriptView";
+import {
+  closeTranscript,
+  finishTranscriptClose,
+  type SlotTranscript,
+  toggleTranscript,
+  useTranscript,
+} from "../transcriptView";
 import type { PaneContent, Side, WorkspaceView as View } from "../workspaceView";
 import { ContextUsedMeter } from "./ContextUsedMeter";
 import { IconButton } from "./IconButton";
@@ -163,9 +169,9 @@ export function WorkspaceView({
       ? content.session.id
       : undefined;
   };
-  const transcriptOpen: Record<Side, boolean> = {
-    left: useTranscriptOpen("left", shownIn("left")),
-    right: useTranscriptOpen("right", shownIn("right")),
+  const transcript: Record<Side, SlotTranscript> = {
+    left: useTranscript("left", shownIn("left")),
+    right: useTranscript("right", shownIn("right")),
   };
 
   const { workspace } = view;
@@ -182,9 +188,10 @@ export function WorkspaceView({
       session={session}
       workspace={workspace}
       workspaces={workspaces}
-      // An open Transcript has the keyboard; the terminal takes it back as it closes.
-      focused={view.focusedTerminal === side && !transcriptOpen[side]}
-      paused={transcriptOpen[side]}
+      // An open Transcript has the keyboard; the terminal takes it back, and its Session, as
+      // soon as it closes, while the Transcript is still sliding away.
+      focused={view.focusedTerminal === side && !transcript[side].open}
+      paused={transcript[side].open}
       starting={view.starting}
     />
   );
@@ -213,7 +220,7 @@ export function WorkspaceView({
               <div className="ml-auto flex items-center gap-1">
                 {content.session.kind === "claude" && (
                   <TranscriptToggle
-                    open={transcriptOpen[side]}
+                    open={transcript[side].open}
                     onToggle={() => toggleTranscript(side, content.session.id)}
                   />
                 )}
@@ -228,10 +235,13 @@ export function WorkspaceView({
           </LabelBar>
           <div className="relative min-h-0 flex-1">
             {content.kind === "session" && body(side, content.session)}
-            {content.kind === "session" && transcriptOpen[side] && (
+            {content.kind === "session" && transcript[side].drawn && (
               <Transcript
                 session={content.session}
+                timesOpened={transcript[side].timesOpened}
+                closing={!transcript[side].open}
                 onClose={() => closeTranscript(side)}
+                onClosed={() => finishTranscriptClose(side)}
               />
             )}
           </div>

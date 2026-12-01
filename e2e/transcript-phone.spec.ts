@@ -68,6 +68,23 @@ test("the Transcript key opens it over the terminal, above the Extra keys, with 
   await expect(input).not.toBeFocused();
 });
 
+test("tapping the dimmed strip of its Session above the Transcript closes it, with the keyboard left down", async ({
+  app,
+  kbench,
+}) => {
+  await showPrime(app, kbench);
+  const terminal = app.terminal("Prime");
+  await app.extraKey("Transcript").tap();
+  await expect(app.transcript("Prime")).toBeVisible();
+
+  await app.pressTranscriptStrip(terminal, { tap: true });
+
+  await expect(app.transcript("Prime")).toHaveCount(0);
+  await expect(app.extraKey("Transcript")).toHaveAttribute("aria-pressed", "false");
+  await expect(terminal).toContainText("claude-stub ready");
+  await expect(app.terminalInput(terminal)).not.toBeFocused();
+});
+
 test("only a Claude Session's full Extra keys row has the Transcript key, and switching Session closes the Transcript", async ({
   app,
   kbench,

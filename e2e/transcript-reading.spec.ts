@@ -148,28 +148,3 @@ test("copy buttons put a reply's text, and each code block's code, on the clipbo
   await copyCode.last().click();
   await expect.poll(clipboard).toBe("echo made-up-check");
 });
-
-test("the highlighter loads only once a Transcript opens", async ({
-  app,
-  kbench,
-  page,
-}) => {
-  // The chunk's file name is the only sign the browser gives of which module arrived: Vite
-  // names a lazily loaded chunk after its module, `web/src/shikiHighlighter.ts`.
-  const highlighterLoaded = () =>
-    page.evaluate(() =>
-      performance
-        .getEntriesByType("resource")
-        .some((entry) => /\/shikiHighlighter-[^/]*\.js$/.test(entry.name)),
-    );
-
-  await app.createWorkspace(kbench.instance.makeFolder("project"));
-  await app.openWorkspace("project");
-  await expect(app.marker("sidebar", "Prime", "idle")).toBeVisible();
-  await expect(app.terminal("Prime")).toContainText("claude-stub ready");
-  expect(await highlighterLoaded()).toBe(false);
-
-  await app.transcriptToggle("left").click();
-  await expect(app.transcript("Prime")).toBeVisible();
-  await expect.poll(highlighterLoaded).toBe(true);
-});

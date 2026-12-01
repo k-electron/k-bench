@@ -1,13 +1,14 @@
 import { XIcon } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef } from "react";
+import { cn } from "@/lib/utils";
 import type { SessionState } from "../../../src/shared/state-protocol.ts";
-import { loadHighlighter } from "../highlighting";
+import { loadReading } from "../preloadReading";
 import { TERMINAL_BACKGROUND } from "../terminalLook";
 import { type TranscriptPages, useTranscriptPages } from "../transcriptPages";
 import { IconButton } from "./IconButton";
-import { loadMarkdown } from "./LazyMarkdown";
 import { PaneNotice } from "./Pane";
 import { TranscriptItemView } from "./TranscriptItem";
+import { Spinner } from "./ui/spinner";
 
 /** What an open Transcript says instead of turns, by why it has none. */
 const NOTICES: Record<Exclude<TranscriptPages["status"], "ok" | "loading">, string> = {
@@ -51,37 +52,61 @@ function placeIn(scroller: HTMLElement): Place {
 
 /**
  * A Claude Session's Transcript, over its terminal: it fills the nearest positioned element
- * around it, which is exactly the terminal's area, and follows its size. The terminal stays
- * underneath, paused by the caller. It takes the keyboard as it opens, and Esc, its ✕ or the control
- * that opened it closes it (`onClose`), handing the keyboard back to the terminal.
+ * around it, which is exactly the terminal's area, and follows its size. Its text is on a
+ * sheet laid 32 px below the top of that area, over a scrim, so a dimmed strip of the
+ * terminal stays in view above it. The scrim shows from the owner's press, and the sheet only
+ * once it has turns or a notice to show, so it never shows empty: a load that takes a moment
+ * shows a loading status on the scrim instead. Hand-built: shadcn's Sheet is a modal over the
+ * whole page, and this covers only its Pane, leaving the other Pane in use. The terminal stays
+ * underneath, paused by the caller, so the strip shows its screen frozen. It takes the
+ * keyboard as it opens, and Esc, its ✕, the strip or the control that opened it closes it
+ * (`onClose`), handing the keyboard back to the terminal.
+ *
+ * The scrim fades in from the press and the sheet slides up once it has something to show;
+ * `closing`, after the owner closed it, the sheet slides back down and the scrim fades out,
+ * still swallowing a press on the strip, and nothing else in it can be pressed or focused. Both are transitions, so toggling it again
+ * mid-way turns them back from where they are. With reduced motion on, the sheet fades too.
+ * Opened again while still closing (`timesOpened` changes), it is fresh, as any open is:
+ * fetched again, folded, on the latest turn.
  */
 export function Transcript({
   session,
+  timesOpened,
+  closing,
   onClose,
+  onClosed,
 }: {
   session: SessionState;
+  /** How many times its slot's Transcript has opened; it changes as it opens again. */
+  timesOpened: number;
+  /** Whether the owner has closed it, and it is only still drawn while it slides away. */
+  closing: boolean;
   onClose: () => void;
+  /** Called once, closing, it has slid away and can stop being drawn. */
+  onClosed: () => void;
 }) {
   const root = useRef<HTMLElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
-  const pages = useTranscriptPages(session.id, session.hasTranscript);
+  const pages = useTranscriptPages(session.id, session.hasTranscript, timesOpened);
 
+  // As it opens, and as it opens again while still closing.
   useEffect(() => {
-    root.current?.focus();
-  }, []);
+    if (!closing) root.current?.focus();
+  }, [closing]);
 
-  // Markdown and code highlighting arrive with the first Transcript opened, never with the
-  // terminal.
-  useEffect(() => {
-    void loadMarkdown();
-    void loadHighlighter();
-  }, []);
+  // When Markdown and highlighting load: preloadReading.ts.
+  useEffect(loadReading, []);
 
   // The reader's place, kept as the turns change height after they are drawn (Markdown and
   // highlighting arrive late, folds open, the Pane is resized) and as earlier turns are added
   // above. Kept here, not left to the browser's scroll anchoring, which WebKit, and so every
   // iPhone browser, may not have.
   const place = useRef<Place>({ stuck: true });
+  // Opened again, it goes back to the latest turn, as its turns are fetched afresh.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: opening again is what resets it
+  useEffect(() => {
+    place.current = { stuck: true };
+  }, [timesOpened]);
   // Where keeping the place last scrolled to. Its own scrolls are reported a frame later,
   // when the turns may have moved again, so they never note a place.
   const scrolledTo = useRef<number | null>(null);
@@ -160,13 +185,19 @@ export function Transcript({
     return () => observer.disconnect();
   }, [loadEarlier]);
 
+  // Its close is quicker than its open, and eases in where the open eases out.
+  const transition = closing ? "duration-180 ease-in" : "duration-220 ease-out";
+
+  // The sheet shows once it has something to show: the first page of turns, or a notice.
+  const sheetShown = pages.status !== "loading";
+
   let body: ReactNode;
   if (pages.status === "loading") body = null;
   else if (pages.status !== "ok") body = <PaneNotice>{NOTICES[pages.status]}</PaneNotice>;
   else if (pages.turns.length === 0) body = <PaneNotice>No messages yet.</PaneNotice>;
   else {
     body = (
-      <div className="flex flex-col gap-4 px-4 py-3 pr-12">
+      <div className="flex flex-col gap-4 px-4 pt-1 pb-3">
         {earlierFailed && (
           <p role="status" className="text-center text-xs text-muted-foreground">
             Earlier turns couldn't be loaded. Scroll up to try again.
@@ -174,9 +205,14 @@ export function Transcript({
         )}
         {!pages.atStart && <div ref={sentinel} className="h-px shrink-0" />}
         {pages.turns.map((turn, index) => (
-          // Keyed by place from the end, which earlier turns added above don't change.
-          // biome-ignore lint/suspicious/noArrayIndexKey: turns have no id
-          <div key={pages.turns.length - index} data-turn className="flex flex-col gap-2">
+          // Keyed by place from the end, which earlier turns added above don't change, and
+          // by times opened, so a Transcript opened again starts folded.
+          <div
+            // biome-ignore lint/suspicious/noArrayIndexKey: turns have no id
+            key={`${timesOpened} ${pages.turns.length - index}`}
+            data-turn
+            className="flex flex-col gap-2"
+          >
             {turn.items.map((item, at) => (
               // biome-ignore lint/suspicious/noArrayIndexKey: items have no id of their own
               <TranscriptItemView key={at} item={item} />
@@ -188,49 +224,98 @@ export function Transcript({
   }
 
   return (
-    <section
-      ref={root}
-      aria-label={`Transcript ${session.name}`}
-      tabIndex={-1}
-      className="absolute inset-0 z-10 flex flex-col text-sm outline-none"
-      style={{ backgroundColor: TERMINAL_BACKGROUND }}
-      onKeyDown={(event) => {
-        if (event.key !== "Escape") return;
-        event.preventDefault();
-        event.stopPropagation();
-        onClose();
-      }}
-    >
-      <IconButton
-        label="Close Transcript"
-        className="absolute top-2 right-3 z-10 bg-background/80"
-        onClick={onClose}
-      >
-        <XIcon />
-      </IconButton>
-      {/* Anything the reader does in it lets go of the latest turn, so what it opens stays put. */}
-      {/* biome-ignore lint/a11y/noStaticElementInteractions: it only notes the reader's place; the controls inside are their own */}
+    <>
+      {/* The scrim dims the terminal's frozen screen, and the strip of it above the sheet
+          closes the Transcript. Pointers only: the ✕ and Esc are the accessible close. It is
+          outside the region, so while it fades out, closing, it still takes a press and does
+          nothing with it: the press never reaches the terminal. It never takes the keyboard
+          either, which stays where it is. */}
       <div
-        ref={scroller}
-        className="min-h-0 flex-1 overflow-y-auto [overflow-anchor:none]"
-        onScroll={onScroll}
-        onPointerDown={notePlace}
-        onWheel={(event) => {
-          notePlace();
-          if (event.deltaY < 0) movedUp();
+        aria-hidden
+        className={cn(
+          "absolute inset-0 z-10 bg-black/50 transition-opacity starting:opacity-0",
+          closing && "opacity-0",
+          transition,
+        )}
+        onMouseDown={(event) => event.preventDefault()}
+        onClick={() => {
+          if (!closing) onClose();
         }}
-        onKeyDown={notePlace}
-        onTouchStart={(event) => {
-          touchY.current = event.touches[0]?.clientY ?? null;
+        // It fades out alongside the sheet, so its end is the close's.
+        onTransitionEnd={(event) => {
+          if (closing && event.target === event.currentTarget) onClosed();
         }}
-        onTouchMove={(event) => {
-          const y = event.touches[0]?.clientY;
-          if (touchY.current !== null && y !== undefined && y > touchY.current + 8)
-            movedUp();
+      />
+      <section
+        ref={root}
+        aria-label={`Transcript ${session.name}`}
+        tabIndex={-1}
+        // Closing, nothing in it can be pressed or focused.
+        inert={closing}
+        // Clipped, so the sheet slid below its area isn't drawn over what is below it. Only
+        // the sheet takes a press; around it, the scrim underneath does.
+        className="pointer-events-none absolute inset-0 z-10 flex flex-col overflow-hidden text-sm outline-none"
+        onKeyDown={(event) => {
+          if (event.key !== "Escape") return;
+          event.preventDefault();
+          event.stopPropagation();
+          onClose();
         }}
       >
-        {body}
-      </div>
-    </section>
+        {!sheetShown && !closing && (
+          // In the region from the press, so something always names what is happening, but
+          // drawn only once the load has taken a moment, so a quick one doesn't flash it.
+          <div className="pointer-events-none absolute inset-0 flex animate-in items-center justify-center fade-in-0 fill-mode-both delay-150">
+            <Spinner
+              aria-label="Loading Transcript"
+              className="size-6 text-muted-foreground"
+            />
+          </div>
+        )}
+        <div
+          // Laid out but not drawn until it has something to show; the press still focused the
+          // region, so Esc closes it meanwhile. Until then, and once closing, it waits below its
+          // area (or, with reduced motion, transparent), so showing it slides it up.
+          className={cn(
+            "pointer-events-auto relative mt-8 flex min-h-0 flex-1 flex-col overflow-hidden rounded-t-xl shadow-[0_-4px_24px_rgb(0_0_0/0.6)] transition-[translate,opacity]",
+            !sheetShown && "invisible",
+            sheetShown && !closing
+              ? "starting:translate-y-full motion-reduce:starting:translate-y-0 motion-reduce:starting:opacity-0"
+              : "translate-y-full motion-reduce:translate-y-0 motion-reduce:opacity-0",
+            transition,
+          )}
+          style={{ backgroundColor: TERMINAL_BACKGROUND }}
+        >
+          <div className="flex h-9 shrink-0 items-center justify-end px-2">
+            <IconButton label="Close Transcript" onClick={onClose}>
+              <XIcon />
+            </IconButton>
+          </div>
+          {/* Anything the reader does in it lets go of the latest turn, so what it opens stays put. */}
+          {/* biome-ignore lint/a11y/noStaticElementInteractions: it only notes the reader's place; the controls inside are their own */}
+          <div
+            ref={scroller}
+            className="min-h-0 flex-1 overflow-y-auto transcript-scroller [overflow-anchor:none]"
+            onScroll={onScroll}
+            onPointerDown={notePlace}
+            onWheel={(event) => {
+              notePlace();
+              if (event.deltaY < 0) movedUp();
+            }}
+            onKeyDown={notePlace}
+            onTouchStart={(event) => {
+              touchY.current = event.touches[0]?.clientY ?? null;
+            }}
+            onTouchMove={(event) => {
+              const y = event.touches[0]?.clientY;
+              if (touchY.current !== null && y !== undefined && y > touchY.current + 8)
+                movedUp();
+            }}
+          >
+            {body}
+          </div>
+        </div>
+      </section>
+    </>
   );
 }

@@ -15,7 +15,11 @@ import { cn } from "@/lib/utils";
 import { sessionsByRole } from "../../../src/shared/session-roles.ts";
 import type { SessionState, WorkspaceState } from "../../../src/shared/state-protocol.ts";
 import type { PhoneView as View } from "../phoneView";
-import { closeTranscript } from "../transcriptView";
+import {
+  closeTranscript,
+  finishTranscriptClose,
+  type SlotTranscript,
+} from "../transcriptView";
 import type { HintMarker } from "../workspaces";
 import { SessionIcon } from "./SessionIcon";
 import { SessionMarker } from "./SessionMarker";
@@ -258,13 +262,13 @@ function SheetRow({
 export function PhoneView({
   view,
   workspaces,
-  transcriptOpen,
+  transcript,
 }: {
   view: View;
   /** Every Workspace, for the folder picker of a Missing one's Change folder. */
   workspaces: WorkspaceState[];
-  /** Whether the Session's Transcript is open. */
-  transcriptOpen: boolean;
+  /** Whether the Session's Transcript is open, and whether it is drawn: open, or closing. */
+  transcript: SlotTranscript;
 }) {
   const { workspace, session } = view;
   if (!workspace) {
@@ -283,14 +287,20 @@ export function PhoneView({
           workspaces={workspaces}
           // The Extra keys type into it, but the on-screen keyboard waits for a tap, so
           // closing its Transcript leaves the keyboard down.
-          focused={!transcriptOpen}
+          focused={!transcript.open}
           takesFocus={false}
-          paused={transcriptOpen}
+          paused={transcript.open}
           starting={view.starting}
         />
       )}
-      {session && transcriptOpen && (
-        <Transcript session={session} onClose={() => closeTranscript("phone")} />
+      {session && transcript.drawn && (
+        <Transcript
+          session={session}
+          timesOpened={transcript.timesOpened}
+          closing={!transcript.open}
+          onClose={() => closeTranscript("phone")}
+          onClosed={() => finishTranscriptClose("phone")}
+        />
       )}
     </div>
   );

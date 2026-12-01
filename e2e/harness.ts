@@ -19,6 +19,23 @@ const MARKER_LABELS = {
 };
 
 /**
+ * The page's `document`, as much of it as `AppPage.recordFrames` hands a probe: the DOM's
+ * types aren't loaded in the tests.
+ */
+export interface PageDocument {
+  querySelector(selectors: string): PageElement | null;
+  querySelectorAll(selectors: string): ArrayLike<PageElement>;
+}
+
+/** An element in the page, as `PageDocument` finds it. */
+export interface PageElement {
+  readonly textContent: string | null;
+  getAttribute(name: string): string | null;
+  querySelector(selectors: string): PageElement | null;
+  querySelectorAll(selectors: string): ArrayLike<PageElement>;
+}
+
+/**
  * The app as the owner sees it, found by role and accessible name. Later tickets add
  * helpers here as they add UI.
  */
@@ -196,6 +213,19 @@ export class AppPage {
     await this.transcript(sessionName)
       .getByRole("button", { name: "Close Transcript", exact: true })
       .click();
+  }
+
+  /**
+   * Clicks, or with `tap` taps, the dimmed strip of `terminal`'s Session above its open
+   * Transcript: the top 32 px of the terminal's area.
+   */
+  async pressTranscriptStrip(terminal: Locator, { tap = false } = {}): Promise<void> {
+    const area = await terminal.boundingBox();
+    if (!area) throw new Error("the terminal should show");
+    const x = area.x + area.width / 2;
+    const y = area.y + 16;
+    if (tap) await this.page.touchscreen.tap(x, y);
+    else await this.page.mouse.click(x, y);
   }
 
   /** The text box a terminal types into, which has the keyboard while the terminal does. */
@@ -762,6 +792,42 @@ export class AppPage {
       await this.createSession(workspaceName);
       await expect(this.session(`session ${n}`)).toHaveAttribute("aria-current", "true");
     }
+  }
+
+  private frameRecordings = 0;
+
+  /**
+   * Starts sampling `probe(document, arg)` at the start of every animation frame the page
+   * draws. The returned `stop` ends the recording and gives back one sample per frame, in
+   * order. `probe` runs in the page, so it can use only the page's `document` and `arg`,
+   * which must be JSON.
+   */
+  async recordFrames<A, T>(
+    probe: (document: PageDocument, arg: A) => T,
+    arg: A,
+  ): Promise<{ stop: () => Promise<T[]> }> {
+    const key = JSON.stringify(`kbenchFrames${++this.frameRecordings}`);
+    // Sent as source text: the page can be handed data, but not a function.
+    await this.page.evaluate(`(() => {
+      const probe = ${probe.toString()};
+      const arg = ${JSON.stringify(arg)};
+      const recording = { frames: [], on: true };
+      const sample = () => {
+        if (!recording.on) return;
+        recording.frames.push(probe(document, arg));
+        requestAnimationFrame(sample);
+      };
+      requestAnimationFrame(sample);
+      window[${key}] = recording;
+    })()`);
+    return {
+      stop: () =>
+        this.page.evaluate<T[]>(`(() => {
+          const recording = window[${key}];
+          recording.on = false;
+          return recording.frames;
+        })()`),
+    };
   }
 
   /**

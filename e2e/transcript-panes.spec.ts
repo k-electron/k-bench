@@ -49,6 +49,32 @@ test("both Panes' Transcripts open at once, and a Tab switch, another Workspace 
   await expect(app.transcript("Prime")).toHaveCount(0);
 });
 
+test("changing to the Phone layout and back closes a Pane's Transcript, back to its live terminal", async ({
+  app,
+  kbench,
+  page,
+}) => {
+  await openProject(app, kbench);
+  await app.transcriptToggle("left").click();
+  await expect(app.transcript("Prime")).toBeVisible();
+
+  const desktop = page.viewportSize();
+  if (!desktop) throw new Error("no viewport");
+  await page.setViewportSize({ width: 412, height: desktop.height });
+  // The Phone layout shows no Panes.
+  await expect(app.pane("left")).toHaveCount(0);
+  await page.setViewportSize(desktop);
+
+  await expect(app.terminalIn("left", "Prime")).toBeVisible();
+  await expect(app.transcript("Prime")).toHaveCount(0);
+  await expect(app.transcriptToggle("left")).toHaveAttribute("aria-pressed", "false");
+  await app.runCommand(
+    app.terminal("Prime"),
+    "after the layouts",
+    "heard: after the layouts",
+  );
+});
+
 test("a Session that becomes Stopped keeps its open Transcript", async ({
   app,
   kbench,
@@ -105,4 +131,57 @@ test("after a /clear, opening the Transcript shows only the new conversation", a
   await app.transcriptToggle("left").click();
   await expect(app.transcript("Prime")).toContainText("said after the clear");
   await expect(app.transcript("Prime")).not.toContainText("said before the clear");
+});
+
+test("clicking the dimmed strip of its Session above the Transcript closes it, back to the terminal with the keyboard", async ({
+  app,
+  kbench,
+  page,
+}) => {
+  await openProject(app, kbench);
+  const terminal = app.terminal("Prime");
+  await app.runCommand(terminal, "before the strip", "heard: before the strip");
+  await app.transcriptToggle("left").click();
+  await expect(app.transcript("Prime")).toBeVisible();
+
+  await app.pressTranscriptStrip(terminal);
+
+  await expect(app.transcript("Prime")).toHaveCount(0);
+  await expect(terminal).toContainText("heard: before the strip");
+  await expect(app.terminalInput(terminal)).toBeFocused();
+  await page.keyboard.type("after the strip");
+  await page.keyboard.press("Enter");
+  await expect(terminal).toContainText("claude-stub heard: after the strip");
+});
+
+test("toggling the Transcript twice quickly leaves it as toggled, with Esc still closing a reopened one", async ({
+  app,
+  kbench,
+  page,
+}) => {
+  await openProject(app, kbench);
+  const terminal = app.terminal("Prime");
+  const toggle = app.transcriptToggle("left");
+  const transcript = app.transcript("Prime");
+  await app.runCommand(terminal, "before the toggles", "heard: before the toggles");
+
+  // Opened and closed again straight away: closed, back to the terminal with the keyboard.
+  await toggle.click();
+  await toggle.click();
+  await expect(transcript).toHaveCount(0);
+  await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  await expect(app.terminalInput(terminal)).toBeFocused();
+  await app.runCommand(terminal, "after closing", "heard: after closing");
+
+  // Closed and opened again straight away: open, with the keyboard, so Esc closes it.
+  await toggle.click();
+  await expect(transcript).toBeVisible();
+  await toggle.click();
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  await expect(transcript).toBeVisible();
+  await expect(transcript).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(transcript).toHaveCount(0);
+  await expect(app.terminalInput(terminal)).toBeFocused();
 });
