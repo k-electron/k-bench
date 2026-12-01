@@ -10,6 +10,8 @@
  * surface; the sidebar is one step darker. Blue A is the one accent.
  */
 :root {
+  /* Native scrollbars and controls render dark too; `web/index.html` says the same before this loads. */
+  color-scheme: dark;
   --background: oklch(0.2 0 0);
   --foreground: oklch(0.96 0 0);
   --card: oklch(0.225 0 0);
@@ -154,5 +156,9 @@
   }
   & :where(hr) {
     @apply my-3;
+  }
+  /* The Transcript's thin, muted scrollbar is inherited; code and tables keep the dark default. */
+  & :where(pre, table) {
+    scrollbar-color: auto;
   }
 }
