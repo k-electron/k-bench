@@ -112,3 +112,35 @@ test("Esc closes a Transcript that is still loading, back to the terminal with t
   await expect(app.terminalInput(terminal)).toBeFocused();
   await firstPages.release();
 });
+
+test("showing another Tab closes its Pane's Transcript at once, with none left over the new Session", async ({
+  app,
+  kbench,
+}) => {
+  await app.createWorkspace(kbench.instance.makeFolder("project"));
+  await app.openWorkspace("project");
+  await app.createSession("project");
+  await expect(app.terminalIn("right", "session 1")).toBeVisible();
+  await app.rightTab("Worker").click();
+  await app.transcriptToggle("right").click();
+  await expect(app.transcript("Worker")).toBeVisible();
+
+  // Any Transcript in the Pane: one left sliding away would be named for the Session now shown.
+  const recording = await app.recordFrames(
+    (document, { pane, terminal }) => ({
+      transcript:
+        document.querySelector(`[aria-label="${pane}"] [aria-label^="Transcript "]`) !==
+        null,
+      shell: document.querySelector(`[aria-label="${terminal}"]`) !== null,
+    }),
+    { pane: "Right Pane", terminal: "Terminal session 1" },
+  );
+  await app.rightTab("session 1").click();
+  await expect(app.terminalIn("right", "session 1")).toBeVisible();
+  // biome-ignore lint/plugin: proving the old Transcript never shows over the new Session needs a fixed window.
+  await app.page.waitForTimeout(1_000);
+  const frames = await recording.stop();
+
+  expect(frames.some((frame) => frame.shell)).toBe(true);
+  expect(frames.filter((frame) => frame.transcript && frame.shell)).toEqual([]);
+});
