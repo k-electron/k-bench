@@ -64,7 +64,7 @@ function placeIn(scroller: HTMLElement): Place {
  *
  * The scrim fades in from the press and the sheet slides up once it has something to show;
  * `closing`, after the owner closed it, the sheet slides back down and the scrim fades out,
- * and nothing in it can be pressed or focused. Both are transitions, so toggling it again
+ * still swallowing a press on the strip, and nothing else in it can be pressed or focused. Both are transitions, so toggling it again
  * mid-way turns them back from where they are. With reduced motion on, the sheet fades too.
  * Opened again while still closing (`timesOpened` changes), it is fresh, as any open is:
  * fetched again, folded, on the latest turn.
