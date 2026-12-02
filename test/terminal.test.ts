@@ -1,8 +1,12 @@
 import { execFileSync } from "node:child_process";
 import { rmSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { allowTimeToMisbehave } from "./harness/attachments.ts";
 import { createTestInstance } from "./harness/instance.ts";
+import { pollUntil } from "./harness/poll.ts";
 import { echoCommand } from "./harness/terminal.ts";
+import { attachedClientCount } from "./harness/tmux.ts";
+import { sizeProbe, sizeSeen, waitForSize } from "./harness/window-size.ts";
 
 async function bootSession(folderName = "project") {
   const instance = createTestInstance();
@@ -11,11 +15,6 @@ async function bootSession(folderName = "project") {
   const workspace = await server.createWorkspace({ folder });
   const session = await server.createSession(workspace.id);
   return { instance, server, folder, workspace, session };
-}
-
-/** Prints `tag=COLSxROWS` as the shell sees its terminal; the typed text never contains that. */
-function sizeProbe(tag: string): string {
-  return `printf '%s=%sx%s\\n' ${tag} $(tput cols) $(tput lines)`;
 }
 
 describe("Terminal WebSocket", () => {
@@ -164,6 +163,60 @@ describe("Terminal WebSocket", () => {
 
       phone.run(sizeProbe("phone-again"));
       await phone.waitForOutput(/phone-again=50x20/);
+    });
+
+    it("keeps the size the shell has when the device that set it disconnects", async () => {
+      const { instance, server, session } = await bootSession();
+      const socket = instance.config.tmuxSocket;
+      const laptop = await server.openTerminal(session.id, { cols: 120, rows: 30 });
+      const phone = await server.openTerminal(session.id, { cols: 50, rows: 20 });
+      phone.run(`PS1='$ '; ${echoCommand("phone-typed-4d2a")}`);
+      await phone.waitForOutput("phone-typed-4d2a");
+      await waitForSize(laptop, socket, session.id, "50x20");
+
+      phone.close();
+      await pollUntil(() => attachedClientCount(socket, session.id) === 1, {
+        description: "the phone's tmux client to detach",
+      });
+      await allowTimeToMisbehave();
+
+      expect(await sizeSeen(laptop, socket, session.id)).toBe("50x20");
+    });
+
+    it("leaves the size alone for a device that attaches without claiming, until it claims", async () => {
+      const { instance, server, session } = await bootSession();
+      const socket = instance.config.tmuxSocket;
+      const laptop = await server.openTerminal(session.id, { cols: 120, rows: 30 });
+      await waitForSize(laptop, socket, session.id, "120x30");
+
+      const phone = await server.openTerminal(
+        session.id,
+        { cols: 50, rows: 20 },
+        { claim: false },
+      );
+      await allowTimeToMisbehave();
+      expect(await sizeSeen(laptop, socket, session.id)).toBe("120x30");
+
+      phone.claim();
+
+      await waitForSize(laptop, socket, session.id, "50x20");
+    });
+
+    it("follows a resize from the device that set the size, and ignores one from another", async () => {
+      const { instance, server, session } = await bootSession();
+      const socket = instance.config.tmuxSocket;
+      const phone = await server.openTerminal(session.id, { cols: 50, rows: 20 });
+      const laptop = await server.openTerminal(session.id, { cols: 120, rows: 30 });
+      laptop.run(`PS1='$ '; ${echoCommand("laptop-typed-8e1c")}`);
+      await laptop.waitForOutput("laptop-typed-8e1c");
+      await waitForSize(laptop, socket, session.id, "120x30");
+
+      phone.resize(60, 22);
+      await allowTimeToMisbehave();
+      expect(await sizeSeen(laptop, socket, session.id)).toBe("120x30");
+
+      laptop.resize(100, 28);
+      await waitForSize(laptop, socket, session.id, "100x28");
     });
 
     it("keeps the Session usable for the other device when one disconnects", async () => {

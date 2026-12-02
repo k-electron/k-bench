@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
+import {
+  createTerminalConnection,
+  type TerminalSocket,
+} from "../web/src/terminalConnection.ts";
+import { allowTimeToMisbehave } from "./harness/attachments.ts";
 import { createTestInstance } from "./harness/instance.ts";
 import { pollUntil } from "./harness/poll.ts";
 import { echoCommand } from "./harness/terminal.ts";
+import { sizeSeen, waitForSize } from "./harness/window-size.ts";
 
 async function bootSession() {
   const instance = createTestInstance();
@@ -111,5 +117,134 @@ describe("Terminal connection", () => {
     terminal.run(echoCommand("again-c70d25"));
 
     await terminal.waitForOutput("again-c70d25");
+  });
+
+  describe("claiming the Session's window", () => {
+    /** A page the test shows and hides: the connection's visibility input. */
+    function pageOwnedByTest(visible: boolean) {
+      let onVisible: () => void = () => {};
+      return {
+        visibility: {
+          isVisible: () => visible,
+          onVisible: (listener: () => void) => {
+            onVisible = listener;
+            return () => {};
+          },
+        },
+        hide: () => {
+          visible = false;
+        },
+        show: () => {
+          visible = true;
+        },
+        /** The page becomes visible, as the browser's visibilitychange says. */
+        becomeVisible: () => {
+          visible = true;
+          onVisible();
+        },
+      };
+    }
+
+    it("claims the window when it opens on a visible page", async () => {
+      const { instance, session } = await bootSession();
+      const socket = instance.config.tmuxSocket;
+      const page = pageOwnedByTest(true);
+      const phone = instance.openTerminalConnection(session.id, {
+        size: { cols: 50, rows: 20 },
+        visibility: page.visibility,
+      });
+
+      await waitForSize(phone, socket, session.id, "50x20");
+    });
+
+    it("reconnecting on a hidden page leaves the window alone, and on a visible page claims it", async () => {
+      const { instance, server, session } = await bootSession();
+      const socket = instance.config.tmuxSocket;
+      const page = pageOwnedByTest(true);
+      const phone = instance.openTerminalConnection(session.id, {
+        size: { cols: 50, rows: 20 },
+        visibility: page.visibility,
+      });
+      await waitForSize(phone, socket, session.id, "50x20");
+      // Another Device takes the window, then goes away.
+      const laptop = instance.openTerminalConnection(session.id, {
+        size: { cols: 120, rows: 30 },
+      });
+      await waitForSize(phone, socket, session.id, "120x30");
+      laptop.connection.close();
+
+      page.hide();
+      await server.stop();
+      await pollUntil(() => phone.reconnecting, {
+        description: "the reconnecting report",
+      });
+      const restarted = await instance.start();
+      await pollUntil(() => !phone.reconnecting, {
+        description: "the connection to be back",
+      });
+      await allowTimeToMisbehave();
+      expect(await sizeSeen(phone, socket, session.id)).toBe("120x30");
+
+      page.show();
+      await restarted.stop();
+      await pollUntil(() => phone.reconnecting, {
+        description: "the reconnecting report",
+      });
+      await instance.start();
+
+      await waitForSize(phone, socket, session.id, "50x20");
+    });
+
+    it("does not claim, once its socket opens, for a page that was hidden again meanwhile", async () => {
+      // A socket the test opens by hand, to hold the connection while it is still opening.
+      const sent: string[] = [];
+      const socket: TerminalSocket = {
+        binaryType: "",
+        readyState: 0,
+        onopen: null,
+        onmessage: null,
+        onclose: null,
+        send: (data) => {
+          sent.push(data);
+        },
+        close: () => {},
+      };
+      const page = pageOwnedByTest(false);
+      const connection = createTerminalConnection({
+        sessionId: "any-session",
+        size: { cols: 50, rows: 20 },
+        openSocket: () => socket,
+        visibility: page.visibility,
+      });
+      page.becomeVisible();
+      connection.input("typed\r");
+      page.hide();
+
+      socket.onopen?.({});
+
+      expect(sent.map((frame) => JSON.parse(frame).type)).toEqual(["input"]);
+      connection.close();
+    });
+
+    it("claims when the page becomes visible, without reconnecting", async () => {
+      const { instance, session } = await bootSession();
+      const socket = instance.config.tmuxSocket;
+      const laptop = instance.openTerminalConnection(session.id, {
+        size: { cols: 120, rows: 30 },
+      });
+      await waitForSize(laptop, socket, session.id, "120x30");
+      const page = pageOwnedByTest(false);
+      const phone = instance.openTerminalConnection(session.id, {
+        size: { cols: 50, rows: 20 },
+        visibility: page.visibility,
+      });
+      await allowTimeToMisbehave();
+      expect(await sizeSeen(phone, socket, session.id)).toBe("120x30");
+
+      page.becomeVisible();
+
+      await waitForSize(phone, socket, session.id, "50x20");
+      expect(phone.socketsOpened).toBe(1);
+    });
   });
 });

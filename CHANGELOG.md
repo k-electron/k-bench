@@ -6,6 +6,10 @@ Add notes under Unreleased as you change things. `pnpm release <version>` moves 
 
 ## [Unreleased]
 
+### Fixed
+
+- A Device letting go of a Session, such as by opening its Transcript, no longer resizes the Session's window for another Device, so the terminal no longer shifts when the Transcript closes. A hidden browser tab no longer takes a Session's window from the Device in use, even when it reconnects in the background.
+
 ## [0.10.0] - 2026-11-30
 
 ### Added

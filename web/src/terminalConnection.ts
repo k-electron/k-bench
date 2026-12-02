@@ -30,17 +30,32 @@ const OPEN = 1;
 const DEFAULT_RETRY_FIRST_MS = 500;
 const DEFAULT_RETRY_MAX_MS = 5000;
 
+/** Whether the owner can see the page, and what says it became visible. */
+export interface PageVisibility {
+  /** Whether the page is visible now. */
+  isVisible(): boolean;
+  /** Calls `listener` whenever the page becomes visible. Returns how to unsubscribe. */
+  onVisible(listener: () => void): () => void;
+}
+
 export interface TerminalConnectionOptions {
   sessionId: string;
   /** The terminal's size now; the socket opens at it, and so does every reconnect. */
   size: TerminalSize;
-  /** Opens the terminal WebSocket at `path` (from `terminalPath`). Called again for every retry. */
+  /** Opens the terminal WebSocket at `path` (from `terminalPath`; it claims the Session's window if the page is visible). Called again for every retry. */
   openSocket: (path: string) => TerminalSocket;
   /**
    * Subscribes `retry` to whatever says the network may be back (the page became visible,
    * the browser went online) and returns how to unsubscribe. Optional.
    */
   wake?: (retry: () => void) => () => void;
+  /**
+   * Whether the owner can see the page. Only a page they can see claims the Session's window:
+   * every open, including each reconnect, claims if the page is visible at that moment, and
+   * the page becoming visible while connected claims. Optional; without it the page counts as
+   * visible.
+   */
+  visibility?: PageVisibility;
   /** The first retry's delay; each further one doubles it up to `retryMaxMs`. Defaults to 500. */
   retryFirstMs?: number;
   /** The longest retry delay. Defaults to 5000. */
@@ -83,7 +98,8 @@ export interface TerminalConnection {
 /**
  * Opens the terminal and keeps it connected. When the socket drops it reconnects by itself
  * with backoff, reporting `reconnecting` meanwhile, and retries at once when `wake` fires
- * unless a socket is already opening. A close with `CLOSE_SESSION_ENDED` reports `ended` and
+ * unless a socket is already opening. It claims the Session's window only for a visible page
+ * (see `visibility`). A close with `CLOSE_SESSION_ENDED` reports `ended` and
  * is never retried.
  */
 export function createTerminalConnection(
@@ -93,6 +109,7 @@ export function createTerminalConnection(
     sessionId,
     openSocket,
     wake,
+    visibility,
     retryFirstMs = DEFAULT_RETRY_FIRST_MS,
     retryMaxMs = DEFAULT_RETRY_MAX_MS,
   } = options;
@@ -104,9 +121,10 @@ export function createTerminalConnection(
   let reconnecting = false;
   let closed = false;
   let ended = false;
-  // Frames sent while the socket is still opening (a freshly opened Session) are kept, not
+  // Messages sent while the socket is still opening (a freshly opened Session) are kept, not
   // dropped, and sent once it opens.
-  const queued: string[] = [];
+  const queued: ClientMessage[] = [];
+  const pageIsVisible = () => visibility?.isVisible() ?? true;
 
   const setReconnecting = (on: boolean) => {
     if (reconnecting === on) return;
@@ -115,20 +133,24 @@ export function createTerminalConnection(
   };
 
   const send = (message: ClientMessage) => {
-    const text = encodeClientMessage(message);
-    if (socket?.readyState === OPEN) socket.send(text);
-    else if (socket?.readyState === CONNECTING) queued.push(text);
+    if (socket?.readyState === OPEN) socket.send(encodeClientMessage(message));
+    else if (socket?.readyState === CONNECTING) queued.push(message);
   };
 
   const connect = () => {
     clearTimeout(retry);
-    const ws = openSocket(terminalPath(sessionId, size));
+    const ws = openSocket(terminalPath(sessionId, size, pageIsVisible()));
     socket = ws;
     ws.binaryType = "arraybuffer";
     ws.onopen = () => {
       attempts = 0;
       setReconnecting(false);
-      for (const text of queued.splice(0)) ws.send(text);
+      for (const message of queued.splice(0)) {
+        // A claim never outlives the visibility it was made under: a page that is hidden
+        // again by the time the socket opens must not take the window.
+        if (message.type === "claim" && !pageIsVisible()) continue;
+        ws.send(encodeClientMessage(message));
+      }
     };
     ws.onmessage = (event) => {
       if (!(event.data instanceof ArrayBuffer)) return;
@@ -157,6 +179,11 @@ export function createTerminalConnection(
     if (waiting && !closed && !ended && attempts > 0) connect();
   });
 
+  // A page the owner turns back to takes the window, even when its connection never dropped.
+  const stopWatchingVisibility = visibility?.onVisible(() => {
+    if (!closed && !ended) send({ type: "claim" });
+  });
+
   connect();
 
   return {
@@ -177,6 +204,7 @@ export function createTerminalConnection(
       closed = true;
       clearTimeout(retry);
       stopWaking?.();
+      stopWatchingVisibility?.();
       listeners.clear();
       socket?.close();
     },
