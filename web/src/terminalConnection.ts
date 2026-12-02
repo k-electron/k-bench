@@ -121,9 +121,10 @@ export function createTerminalConnection(
   let reconnecting = false;
   let closed = false;
   let ended = false;
-  // Frames sent while the socket is still opening (a freshly opened Session) are kept, not
+  // Messages sent while the socket is still opening (a freshly opened Session) are kept, not
   // dropped, and sent once it opens.
-  const queued: string[] = [];
+  const queued: ClientMessage[] = [];
+  const pageIsVisible = () => visibility?.isVisible() ?? true;
 
   const setReconnecting = (on: boolean) => {
     if (reconnecting === on) return;
@@ -132,20 +133,24 @@ export function createTerminalConnection(
   };
 
   const send = (message: ClientMessage) => {
-    const text = encodeClientMessage(message);
-    if (socket?.readyState === OPEN) socket.send(text);
-    else if (socket?.readyState === CONNECTING) queued.push(text);
+    if (socket?.readyState === OPEN) socket.send(encodeClientMessage(message));
+    else if (socket?.readyState === CONNECTING) queued.push(message);
   };
 
   const connect = () => {
     clearTimeout(retry);
-    const ws = openSocket(terminalPath(sessionId, size, visibility?.isVisible() ?? true));
+    const ws = openSocket(terminalPath(sessionId, size, pageIsVisible()));
     socket = ws;
     ws.binaryType = "arraybuffer";
     ws.onopen = () => {
       attempts = 0;
       setReconnecting(false);
-      for (const text of queued.splice(0)) ws.send(text);
+      for (const message of queued.splice(0)) {
+        // A claim never outlives the visibility it was made under: a page that is hidden
+        // again by the time the socket opens must not take the window.
+        if (message.type === "claim" && !pageIsVisible()) continue;
+        ws.send(encodeClientMessage(message));
+      }
     };
     ws.onmessage = (event) => {
       if (!(event.data instanceof ArrayBuffer)) return;

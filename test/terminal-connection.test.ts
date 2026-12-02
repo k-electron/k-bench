@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
+import {
+  createTerminalConnection,
+  type TerminalSocket,
+} from "../web/src/terminalConnection.ts";
 import { allowTimeToMisbehave } from "./harness/attachments.ts";
 import { createTestInstance } from "./harness/instance.ts";
 import { pollUntil } from "./harness/poll.ts";
 import { echoCommand } from "./harness/terminal.ts";
-import type { TerminalConnectionProbe } from "./harness/terminal-connection.ts";
-import { typeIntoSession } from "./harness/tmux.ts";
+import { sizeSeen, waitForSize } from "./harness/window-size.ts";
 
 async function bootSession() {
   const instance = createTestInstance();
@@ -142,40 +145,6 @@ describe("Terminal connection", () => {
       };
     }
 
-    let probes = 0;
-    /** The size the Session's program sees, as `connection` shows it, read without claiming anything. */
-    async function sizeSeen(
-      terminal: TerminalConnectionProbe,
-      socket: string,
-      sessionId: string,
-    ): Promise<string> {
-      const tag = `probe${++probes}`;
-      typeIntoSession(
-        socket,
-        sessionId,
-        `printf '%s=%sx%s\\n' ${tag} $(tput cols) $(tput lines)`,
-      );
-      const seen = new RegExp(`${tag}=(\\d+x\\d+)`);
-      await pollUntil(() => seen.test(terminal.output), {
-        description: `the ${tag} output; last output was:\n${terminal.output.slice(-500)}`,
-      });
-      return seen.exec(terminal.output)?.[1] ?? "";
-    }
-
-    async function waitForSize(
-      terminal: TerminalConnectionProbe,
-      socket: string,
-      sessionId: string,
-      size: string,
-    ) {
-      await pollUntil(
-        async () => (await sizeSeen(terminal, socket, sessionId)) === size,
-        {
-          description: `the program to see ${size}`,
-        },
-      );
-    }
-
     it("claims the window when it opens on a visible page", async () => {
       const { instance, session } = await bootSession();
       const socket = instance.config.tmuxSocket;
@@ -224,6 +193,37 @@ describe("Terminal connection", () => {
       await instance.start();
 
       await waitForSize(phone, socket, session.id, "50x20");
+    });
+
+    it("does not claim, once its socket opens, for a page that was hidden again meanwhile", async () => {
+      // A socket the test opens by hand, to hold the connection while it is still opening.
+      const sent: string[] = [];
+      const socket: TerminalSocket = {
+        binaryType: "",
+        readyState: 0,
+        onopen: null,
+        onmessage: null,
+        onclose: null,
+        send: (data) => {
+          sent.push(data);
+        },
+        close: () => {},
+      };
+      const page = pageOwnedByTest(false);
+      const connection = createTerminalConnection({
+        sessionId: "any-session",
+        size: { cols: 50, rows: 20 },
+        openSocket: () => socket,
+        visibility: page.visibility,
+      });
+      page.becomeVisible();
+      connection.input("typed\r");
+      page.hide();
+
+      socket.onopen?.({});
+
+      expect(sent.map((frame) => JSON.parse(frame).type)).toEqual(["input"]);
+      connection.close();
     });
 
     it("claims when the page becomes visible, without reconnecting", async () => {

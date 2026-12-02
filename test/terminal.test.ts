@@ -4,8 +4,9 @@ import { describe, expect, it } from "vitest";
 import { allowTimeToMisbehave } from "./harness/attachments.ts";
 import { createTestInstance } from "./harness/instance.ts";
 import { pollUntil } from "./harness/poll.ts";
-import { echoCommand, type TerminalClient } from "./harness/terminal.ts";
-import { attachedClientCount, typeIntoSession } from "./harness/tmux.ts";
+import { echoCommand } from "./harness/terminal.ts";
+import { attachedClientCount } from "./harness/tmux.ts";
+import { sizeProbe, sizeSeen, waitForSize } from "./harness/window-size.ts";
 
 async function bootSession(folderName = "project") {
   const instance = createTestInstance();
@@ -14,42 +15,6 @@ async function bootSession(folderName = "project") {
   const workspace = await server.createWorkspace({ folder });
   const session = await server.createSession(workspace.id);
   return { instance, server, folder, workspace, session };
-}
-
-/** Prints `tag=COLSxROWS` as the shell sees its terminal; the typed text never contains that. */
-function sizeProbe(tag: string): string {
-  return `printf '%s=%sx%s\\n' ${tag} $(tput cols) $(tput lines)`;
-}
-
-let probes = 0;
-
-/**
- * The size the Session's program sees, as `viewer` shows it. The probe is typed through tmux
- * directly, as a program in the background would, so reading never claims the window for
- * any terminal.
- */
-async function sizeSeen(
-  viewer: TerminalClient,
-  socket: string,
-  sessionId: string,
-): Promise<string> {
-  const tag = `probe${++probes}`;
-  typeIntoSession(socket, sessionId, sizeProbe(tag));
-  const seen = new RegExp(`${tag}=(\\d+x\\d+)`);
-  await pollUntil(() => seen.test(viewer.output), { description: `the ${tag} output` });
-  return seen.exec(viewer.output)?.[1] ?? "";
-}
-
-/** Waits until the Session's program sees `size`; the pane follows the window a moment later. */
-async function waitForSize(
-  viewer: TerminalClient,
-  socket: string,
-  sessionId: string,
-  size: string,
-): Promise<void> {
-  await pollUntil(async () => (await sizeSeen(viewer, socket, sessionId)) === size, {
-    description: `the program to see ${size}`,
-  });
 }
 
 describe("Terminal WebSocket", () => {
