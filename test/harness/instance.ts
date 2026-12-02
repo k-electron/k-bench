@@ -193,8 +193,9 @@ export class TestServer {
   openTerminal(
     sessionId: string,
     size?: { cols: number; rows: number },
+    options?: { claim?: boolean },
   ): Promise<TerminalClient> {
-    return TerminalClient.open(this.baseUrl, sessionId, size, this.loginHeaders);
+    return TerminalClient.open(this.baseUrl, sessionId, size, this.loginHeaders, options);
   }
 
   /** Opens the events WebSocket, which pushes a full state snapshot whenever state changes. */

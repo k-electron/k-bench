@@ -165,7 +165,8 @@ function serverConfiguration(): string[][] {
       scrollOneLine(table, "WheelUpPane", "scroll-up"),
       scrollOneLine(table, "WheelDownPane", "scroll-down"),
     ]),
-    ["set", "-g", "window-size", "latest"],
+    // k-bench sizes each window itself (`TmuxDriver.resizeWindow`, ADR-0011).
+    ["set", "-g", "window-size", "manual"],
     ["setw", "-g", "monitor-bell", "on"],
     ["set", "-g", "bell-action", "any"],
     // The Bell, and the one place that decides what viewing a Session means for it: a tmux
@@ -476,6 +477,22 @@ export class TmuxDriver {
     const { stdout } = await execFileAsync("stty", ["-f", tmuxPaneTty, "size"]);
     const [rows, cols] = stdout.trim().split(" ").map(Number);
     return { cols: cols ?? 0, rows: rows ?? 0 };
+  }
+
+  /**
+   * Sets the Session's window to `size`. Windows are sized manually (ADR-0011), so this is the
+   * only thing that changes it; a tmux client attaching, resizing or leaving never does.
+   */
+  async resizeWindow(id: string, size: Size): Promise<void> {
+    await this.run([
+      "resize-window",
+      "-t",
+      paneOf(id),
+      "-x",
+      String(size.cols),
+      "-y",
+      String(size.rows),
+    ]);
   }
 
   /** Starts a tmux client attached to the Session under a pty; tmux redraws the full screen. */

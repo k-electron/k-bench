@@ -34,7 +34,7 @@ export interface TerminalConnectionOptions {
   sessionId: string;
   /** The terminal's size now; the socket opens at it, and so does every reconnect. */
   size: TerminalSize;
-  /** Opens the terminal WebSocket at `path` (from `terminalPath`). Called again for every retry. */
+  /** Opens the terminal WebSocket at `path` (from `terminalPath`; it claims the Session's window, as every open does). Called again for every retry. */
   openSocket: (path: string) => TerminalSocket;
   /**
    * Subscribes `retry` to whatever says the network may be back (the page became visible,
@@ -122,7 +122,7 @@ export function createTerminalConnection(
 
   const connect = () => {
     clearTimeout(retry);
-    const ws = openSocket(terminalPath(sessionId, size));
+    const ws = openSocket(terminalPath(sessionId, size, true));
     socket = ws;
     ws.binaryType = "arraybuffer";
     ws.onopen = () => {

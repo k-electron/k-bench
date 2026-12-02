@@ -23,14 +23,21 @@ export interface Attachment {
    * attached waits for it. After detach or the end it does nothing.
    * `automatic` input is what the viewer's terminal sent by itself (answers to tmux's
    * queries), not what the owner typed, so it never takes the window's size. Anything else
-   * but mouse reports is a key from the owner, which ends Waiting (`TmuxDriver.endWaiting`).
+   * but mouse reports is a key from the owner, which ends Waiting (`TmuxDriver.endWaiting`)
+   * and claims the window (see `claim`).
    */
   input(data: string, options?: { automatic?: boolean }): void;
   /**
    * The viewer's size. Anything but whole numbers from 1 to 999 is ignored, so a caller can
-   * pass on what a client sent without checking it.
+   * pass on what a client sent without checking it. It always resizes the viewer's own tmux
+   * client, and resizes the Session's window only while this terminal holds it.
    */
   resize(cols: number, rows: number): void;
+  /**
+   * The Session's window takes this terminal's size, and follows its resizes from then on,
+   * until another terminal claims it. The window keeps its size when the holder detaches.
+   */
+  claim(): void;
   /** The viewer left: its tmux client goes away and the Session keeps running. Idempotent. */
   detach(): void;
 }
@@ -65,8 +72,8 @@ type Phase = "looking-up" | "attached" | "detaching" | "gone";
 
 /**
  * Every browser terminal's life, from open to drained: looking up the Session, starting a
- * tmux client for it, relaying input and output, sizing the window to whoever typed last,
- * and detaching. `stop` drains them all.
+ * tmux client for it, relaying input and output, sizing the window to the terminal that
+ * holds it (ADR-0011), and detaching. `stop` drains them all.
  */
 export class Attachments {
   private readonly context: TerminalContext;
@@ -75,8 +82,27 @@ export class Attachments {
   private stopping: Promise<void> | undefined;
 
   constructor(tmux: TmuxDriver, sessions: Sessions) {
-    /** Per Session, the terminal the window was last sized for (see `writeSizedToTyper`). */
-    const lastTyper = new Map<string, Terminal>();
+    /**
+     * Per Session, the terminal that holds its window: the last to claim it, if it is still
+     * attached. A Session whose holder left has none, and its window keeps its size.
+     */
+    const holders = new Map<string, Terminal>();
+    /** Per Session with window resizes under way, the last of them. They run in order. */
+    const windowResizes = new Map<string, Promise<void>>();
+    const sizeWindow = (sessionId: string) => {
+      const resize = (windowResizes.get(sessionId) ?? Promise.resolve())
+        .then(async () => {
+          // The holder's size when this runs, so a run of resizes ends on the newest.
+          const holder = holders.get(sessionId);
+          if (holder) await tmux.resizeWindow(sessionId, holder.currentSize);
+        })
+        // A Session that went away has no window to size.
+        .catch(() => {});
+      windowResizes.set(sessionId, resize);
+      void resize.then(() => {
+        if (windowResizes.get(sessionId) === resize) windowResizes.delete(sessionId);
+      });
+    };
     /**
      * Per Session with an `endWaiting` under way, whether another key came meanwhile. A run
      * of keys asks tmux one at a time, and once more after the last, so no key is dropped.
@@ -97,15 +123,16 @@ export class Attachments {
     this.context = {
       tmux,
       sessions,
-      lastTyper,
+      holders,
+      sizeWindow,
       ownerTyped: (sessionId) => {
         if (endingWaiting.has(sessionId)) endingWaiting.set(sessionId, true);
         else endWaiting(sessionId);
       },
       forget: (terminal) => {
         this.terminals.delete(terminal);
-        if (lastTyper.get(terminal.sessionId) === terminal) {
-          lastTyper.delete(terminal.sessionId);
+        if (holders.get(terminal.sessionId) === terminal) {
+          holders.delete(terminal.sessionId);
         }
       },
     };
@@ -113,15 +140,23 @@ export class Attachments {
 
   /**
    * Opens a terminal on the Session for `viewer`, with the viewer's size (80 columns or 24
-   * rows in place of a dimension that is not a whole number from 1 to 999). Returns at once; the Session is looked up and attached in the background.
+   * rows in place of a dimension that is not a whole number from 1 to 999). Returns at once;
+   * the Session is looked up and attached in the background. With `claim`, the terminal
+   * claims the Session's window at once.
    * If there is nothing to attach to, or the server is stopping, the viewer is ended.
    */
-  attach(sessionId: string, size: Size, viewer: Viewer): Attachment {
+  attach(
+    sessionId: string,
+    size: Size,
+    viewer: Viewer,
+    { claim = false }: { claim?: boolean } = {},
+  ): Attachment {
     const terminal = new Terminal(this.context, sessionId, size, viewer);
     if (this.stopping) {
       terminal.end("server-stopping");
     } else {
       this.terminals.add(terminal);
+      if (claim) terminal.claim();
       void terminal.open();
     }
     return terminal;
@@ -154,7 +189,9 @@ export class Attachments {
 interface TerminalContext {
   tmux: TmuxDriver;
   sessions: Sessions;
-  lastTyper: Map<string, Terminal>;
+  holders: Map<string, Terminal>;
+  /** Resizes the Session's window to its holder's size, after any resize already under way. */
+  sizeWindow(sessionId: string): void;
   /** The owner sent the Session a key, which ends Waiting. */
   ownerTyped(sessionId: string): void;
   /** Called once, when the terminal is gone. */
@@ -171,6 +208,11 @@ class Terminal implements Attachment {
   /** The viewer has been told the terminal ended, or has left: it is told nothing more. */
   private viewerDone = false;
   private size: Size;
+  /**
+   * The Session's program has seen this terminal's size since the window was last sized for
+   * it. Until then, what the owner types is held back (see `writeHeldBackUntilSized`).
+   */
+  private sizeReached = false;
   private client: TmuxClient | undefined;
   /** Input sent before the tmux client was attached, in order. */
   private pendingInput: Array<{ data: string; automatic: boolean }> = [];
@@ -189,6 +231,11 @@ class Terminal implements Attachment {
     this.gone = new Promise((resolve) => {
       this.markGone = resolve;
     });
+  }
+
+  /** The terminal's size now. */
+  get currentSize(): Size {
+    return this.size;
   }
 
   async open(): Promise<void> {
@@ -232,7 +279,7 @@ class Terminal implements Attachment {
         this.context.ownerTyped(this.sessionId);
       const write = automatic
         ? () => this.write(data)
-        : () => this.writeSizedToTyper(data);
+        : () => this.writeHeldBackUntilSized(data);
       // Nothing in a write throws; the catch keeps one that did from stopping all the rest.
       this.writes = this.writes.then(write).catch(() => {});
     }
@@ -241,8 +288,27 @@ class Terminal implements Attachment {
   resize(cols: number, rows: number): void {
     if (!isDimension(cols) || !isDimension(rows)) return;
     this.size = { cols, rows };
-    if (this.phase === "attached")
+    if (this.phase === "attached") {
       this.ignoringExitedPty((client) => client.resize(cols, rows));
+    }
+    if (this.context.holders.get(this.sessionId) === this) {
+      this.sizeReached = false;
+      this.context.sizeWindow(this.sessionId);
+    }
+  }
+
+  claim(): void {
+    // Even while looking up the Session, so that claims are ordered as they were made.
+    if (this.phase === "looking-up" || this.phase === "attached") this.takeWindow();
+  }
+
+  /** Becomes the Session's holder, and sizes its window to this terminal. */
+  private takeWindow(): void {
+    const { holders, sizeWindow } = this.context;
+    if (holders.get(this.sessionId) === this) return;
+    holders.set(this.sessionId, this);
+    this.sizeReached = false;
+    sizeWindow(this.sessionId);
   }
 
   detach(): void {
@@ -306,26 +372,29 @@ class Terminal implements Attachment {
   }
 
   /**
-   * The window takes the size of whoever typed last. tmux (`window-size latest`) resizes the
-   * window to the client that last sent a key, but only after it has read that key, and the
-   * shell can read the same key first, and the shell's terminal follows the window only some
-   * time later. So when a different terminal starts typing, its first character goes in alone
-   * and the rest waits until the shell sees that terminal's size, or half a second has gone
-   * by.
+   * Typing claims the window. The window is resized on that claim, not before this key, and
+   * the shell's terminal follows the window only some time later. So when a terminal that
+   * doesn't hold the window starts typing, its first character goes in alone and the rest
+   * waits until the shell sees that terminal's size, or half a second has gone by. The same
+   * holds for a holder whose window was sized for it a moment ago and not yet reached the
+   * shell, such as one that claimed as it attached or resized.
    */
-  private async writeSizedToTyper(data: string): Promise<void> {
-    const { lastTyper, tmux } = this.context;
-    if (lastTyper.get(this.sessionId) === this) {
+  private async writeHeldBackUntilSized(data: string): Promise<void> {
+    const { holders, tmux } = this.context;
+    if (holders.get(this.sessionId) === this && this.sizeReached) {
       return this.write(data);
     }
     if (this.phase !== "attached") return;
-    lastTyper.set(this.sessionId, this);
+    this.takeWindow();
     // Against this terminal's size now, not when the key arrived: a resize during the wait
     // changes the size the shell will get.
     const isThisSize = (a: Size) =>
       a.cols === this.size.cols && a.rows === this.size.rows;
     try {
-      if (isThisSize(await tmux.shellSize(this.sessionId))) return this.write(data);
+      if (isThisSize(await tmux.shellSize(this.sessionId))) {
+        this.sizeReached = true;
+        return this.write(data);
+      }
       // An escape sequence must not be cut, so it goes in whole.
       const head = data.startsWith("\x1b")
         ? data
@@ -335,6 +404,7 @@ class Terminal implements Attachment {
         await new Promise((resolve) => setTimeout(resolve, 10));
         if (isThisSize(await tmux.shellSize(this.sessionId))) break;
       }
+      this.sizeReached = true;
       if (data.length > head.length) this.write(data.slice(head.length));
     } catch {
       // The Session went away while we were waiting; the tmux client's exit reports that.

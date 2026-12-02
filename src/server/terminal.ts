@@ -36,22 +36,27 @@ export class TerminalSockets {
     request: IncomingMessage,
     socket: Duplex,
     head: Buffer,
-    { sessionId, size }: TerminalRequest,
+    { sessionId, size, claim }: TerminalRequest,
   ): void {
     this.wss.handleUpgrade(request, socket, head, (ws) =>
-      this.serve(ws, sessionId, size),
+      this.serve(ws, sessionId, size, claim),
     );
   }
 
-  private serve(ws: WebSocket, sessionId: string, size: TerminalSize) {
+  private serve(ws: WebSocket, sessionId: string, size: TerminalSize, claim: boolean) {
     // Attached before any message can arrive: what the client types the moment its socket
     // opens is held by the attachment until its tmux client is ready.
-    const attachment = this.attachments.attach(sessionId, size, {
-      show: (output) => {
-        if (ws.readyState === ws.OPEN) ws.send(output);
+    const attachment = this.attachments.attach(
+      sessionId,
+      size,
+      {
+        show: (output) => {
+          if (ws.readyState === ws.OPEN) ws.send(output);
+        },
+        end: (reason) => endSocket(ws, reason),
       },
-      end: (reason) => endSocket(ws, reason),
-    });
+      { claim },
+    );
     ws.on("message", (raw: RawData) => {
       const message = decodeClientMessage(raw.toString());
       if (message?.type === "input") {
@@ -59,6 +64,8 @@ export class TerminalSockets {
       } else if (message?.type === "resize") {
         // The attachment ignores anything that is not a valid size.
         attachment.resize(message.cols, message.rows);
+      } else if (message?.type === "claim") {
+        attachment.claim();
       }
     });
     ws.on("close", () => attachment.detach());

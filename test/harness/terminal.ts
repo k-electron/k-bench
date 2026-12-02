@@ -83,8 +83,10 @@ export class TerminalClient {
     sessionId: string,
     size: TerminalSize = { cols: 120, rows: 30 },
     headers: Record<string, string> = {},
+    options: { claim?: boolean } = {},
   ): Promise<TerminalClient> {
-    const socket = new WebSocket(wsUrl(baseUrl, terminalPath(sessionId, size)), {
+    const { claim = true } = options;
+    const socket = new WebSocket(wsUrl(baseUrl, terminalPath(sessionId, size, claim)), {
       headers,
     });
     const client = new TerminalClient(socket);
@@ -116,6 +118,11 @@ export class TerminalClient {
 
   resize(cols: number, rows: number): void {
     this.send({ type: "resize", cols, rows });
+  }
+
+  /** Claims the Session's window for this terminal's size. */
+  claim(): void {
+    this.send({ type: "claim" });
   }
 
   private send(message: ClientMessage): void {
