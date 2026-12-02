@@ -17,7 +17,10 @@ import {
   type WorkspaceState,
 } from "../../src/shared/state-protocol.ts";
 import { createStateClient, type StateClient } from "../../web/src/stateClient.ts";
-import { createTerminalConnection } from "../../web/src/terminalConnection.ts";
+import {
+  createTerminalConnection,
+  type PageVisibility,
+} from "../../web/src/terminalConnection.ts";
 import { EventsClient } from "./events.ts";
 import { installFakeClaude } from "./fake-claude.ts";
 import { testSocketName, tmuxSocketDir } from "./socket-leaks.ts";
@@ -320,6 +323,8 @@ export class TestInstance {
       retryMaxMs?: number;
       /** What the browser's visibility and online events are: given `retry`, returns how to stop. */
       wake?: (retry: () => void) => () => void;
+      /** Whether the page is visible, and what says it became so: the connection claims only while visible. */
+      visibility?: PageVisibility;
     } = {},
   ): TerminalConnectionProbe {
     const probe = new TerminalConnectionProbe((countSocket) =>
@@ -329,6 +334,7 @@ export class TestInstance {
         retryFirstMs: options.retryFirstMs ?? 20,
         retryMaxMs: options.retryMaxMs ?? 100,
         wake: options.wake,
+        visibility: options.visibility,
         openSocket: (path) => {
           if (!this.running)
             throw new Error("start the instance before opening a terminal");

@@ -50,7 +50,7 @@ State and connections:
 
 - `api.ts`: the typed client for the HTTP API.
 - `stateClient.ts`: the events WebSocket kept connected, and waiting for a change to show, with no React. `useAppState.ts` mirrors it into React and builds the owner's actions. It lays a right Pane change over every snapshot until one from the Host shows it, so an older snapshot can't swap the Pane back.
-- `terminalConnection.ts`: one terminal's WebSocket, with no React and no xterm.js: when it retries and when it stops for good. The browser's counterpart of `attachments.ts`.
+- `terminalConnection.ts`: one terminal's WebSocket, with no React and no xterm.js: when it retries and when it stops for good, and whether an open claims the Session's window: only a page the owner can see claims, on every open and when it becomes visible ([ADR 0011](../adr/0011-k-bench-decides-each-sessions-window-size-not-tmux.md)). The browser's counterpart of `attachments.ts`.
 
 Views:
 

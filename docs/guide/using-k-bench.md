@@ -45,7 +45,7 @@ The **+** next to the Open Workspace's name makes an Other Session, which opens 
 
 A Session left unnamed is called "session 1", "session 2" and so on. You rename, reorder and delete Other Sessions from the sidebar; dragging reorders them, and the Prime and Worker always stay at the top. Deleting a Session ends its program and everything running in it.
 
-A Session is a program on your Mac, not a page in your browser. Closing the browser tab, locking your phone or losing your connection leaves it running, and the page reconnects on its own. You can view one Session on several Devices at once; the terminal takes the size of the Device you last opened it or typed on, and keeps that size when the Device lets go.
+A Session is a program on your Mac, not a page in your browser. Closing the browser tab, locking your phone or losing your connection leaves it running, and the page reconnects on its own. You can view one Session on several Devices at once; the terminal takes the size of the Device you last opened it or typed on, or last looked at it on (a browser tab you can't see never takes it), and keeps that size when the Device lets go.
 
 ## Panes, Tabs and Rails
 

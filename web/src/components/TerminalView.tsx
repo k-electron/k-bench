@@ -6,7 +6,11 @@ import type { SessionKind } from "../../../src/shared/state-protocol.ts";
 import { clicksOpenLinks, plainTextLinks, tapOpensLink } from "../links";
 import { type MirroredField, mirrorTypedLine } from "../mirroredField";
 import { useSmartTypingChoice, useSmartTypingOffered } from "../smartTyping";
-import { createTerminalConnection, type TerminalConnection } from "../terminalConnection";
+import {
+  createTerminalConnection,
+  type PageVisibility,
+  type TerminalConnection,
+} from "../terminalConnection";
 import { applyArmedCtrl, KEYS, registerTerminal } from "../terminalInput";
 import {
   TERMINAL_FONT_FAMILY,
@@ -41,6 +45,18 @@ function retryWhenAwake(retry: () => void): () => void {
     window.removeEventListener("online", retryIfVisible);
   };
 }
+
+/** The document's real visibility, for the terminal connection: only a visible page claims a Session's window. */
+const documentVisibility: PageVisibility = {
+  isVisible: () => document.visibilityState !== "hidden",
+  onVisible(listener) {
+    const onChange = () => {
+      if (document.visibilityState !== "hidden") listener();
+    };
+    document.addEventListener("visibilitychange", onChange);
+    return () => document.removeEventListener("visibilitychange", onChange);
+  },
+};
 
 /**
  * Calls `listener` with everything the terminal sends, and whether it sent it by itself
@@ -305,6 +321,7 @@ export function TerminalView({
           size: { cols: terminal.cols, rows: terminal.rows },
           openSocket: (path) => new WebSocket(terminalUrl(path)),
           wake: retryWhenAwake,
+          visibility: documentVisibility,
         });
         subscription = connection.subscribe({
           output: (bytes) => {
