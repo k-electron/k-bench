@@ -6,6 +6,8 @@ Add notes under Unreleased as you change things. `pnpm release <version>` moves 
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-02
+
 ### Fixed
 
 - A Device letting go of a Session, such as by opening its Transcript, no longer resizes the Session's window for another Device, so the terminal no longer shifts when the Transcript closes. A hidden browser tab no longer takes a Session's window from the Device in use, even when it reconnects in the background.
@@ -202,7 +204,8 @@ First public release. k-bench is a web app, reachable only on the owner's tailne
 - A README and a [user guide](https://github.com/k-electron/k-bench/blob/main/docs/guide/README.md): setup (Tailscale and its HTTPS certificates, installing, updating, uninstalling), daily use, using k-bench with Claude Code, and troubleshooting.
 - Requirements: macOS, Node 26 or later, tmux and Tailscale with HTTPS certificates enabled.
 
-[Unreleased]: https://github.com/k-electron/k-bench/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/k-electron/k-bench/compare/v0.11.0...HEAD
+[0.11.0]: https://github.com/k-electron/k-bench/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/k-electron/k-bench/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/k-electron/k-bench/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/k-electron/k-bench/compare/v0.7.0...v0.8.0
