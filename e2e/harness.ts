@@ -937,7 +937,7 @@ export const test = base.extend<Fixtures>({
     const instance = createTestInstance({
       allowedLogin: LOGIN,
       port: await freePort(),
-      // A held turn stays Working however slow the run; the server tests cover the decay.
+      // A held turn stays Working however slow the run; the server tests cover settling to Idle.
       workingQuietMs: 600_000,
     });
     let server = await instance.start({ webDir: WEB_DIR });

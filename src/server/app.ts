@@ -1,10 +1,13 @@
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
-import type { LaunchOptions } from "../shared/launch-options.ts";
+import {
+  DEFAULT_LAUNCH_OPTIONS,
+  LAUNCH_CHOICES,
+  type LaunchOptions,
+} from "../shared/launch-options.ts";
 import { REVISION_HEADER } from "../shared/state-protocol.ts";
 import { DirectoryError, listDirectories } from "./directories.ts";
 import { type Service, ServiceError } from "./service.ts";
-import { parseLaunchOptions } from "./session-program.ts";
 import { mountStatic } from "./static.ts";
 
 /**
@@ -29,6 +32,38 @@ async function jsonBody(request: Request): Promise<Record<string, unknown>> {
 
 function optionalString(value: unknown): string | undefined {
   return typeof value === "string" ? value : undefined;
+}
+
+/**
+ * Reads Launch options from a request. A field left out is Default; a value that is not one
+ * of the choices is refused, naming the field (`claude.model`).
+ */
+function parseLaunchOptions(
+  value: unknown,
+): { options: LaunchOptions } | { error: string } {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return { error: "claude must be an object" };
+  }
+  const given = value as Record<string, unknown>;
+  const options: LaunchOptions = { ...DEFAULT_LAUNCH_OPTIONS };
+  for (const field of ["model", "effort", "advisor"] as const) {
+    const choice = given[field];
+    if (choice === undefined) continue;
+    const choices: readonly unknown[] = LAUNCH_CHOICES[field];
+    if (!choices.includes(choice)) {
+      return {
+        error: `claude.${field} must be one of ${LAUNCH_CHOICES[field].join(", ")}`,
+      };
+    }
+    (options as unknown as Record<string, unknown>)[field] = choice;
+  }
+  if (given.focusView !== undefined) {
+    if (typeof given.focusView !== "boolean") {
+      return { error: "claude.focusView must be true or false" };
+    }
+    options.focusView = given.focusView;
+  }
+  return { options };
 }
 
 /** The JSON HTTP API. */

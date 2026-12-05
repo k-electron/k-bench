@@ -8,20 +8,14 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   DEFAULT_LAUNCH_OPTIONS,
-  LAUNCH_CHOICES,
   type LaunchOptions,
   ROLE_LAUNCH_OPTIONS,
 } from "../shared/launch-options.ts";
-import { conversationHooks, READINGS_CHANNEL } from "./claude-report-intake.ts";
+import { mergeHooks, shellWord } from "./claude-commands.ts";
+import { conversationHooks, leaveReading } from "./claude-report-intake.ts";
 import { activityHooks } from "./session-states.ts";
 import type { SessionRow } from "./store.ts";
 import { ownerShell } from "./tmux.ts";
-
-/** The `hooks` of Claude Code's settings: each event's hook groups. */
-export type Hooks = Record<
-  string,
-  { matcher?: string; hooks: { type: "command"; command: string }[] }[]
->;
 
 /** Where the status line wrapper finds what it needs on the Host. */
 export interface StatusLineSetup {
@@ -35,38 +29,6 @@ export interface StatusLineSetup {
 export interface ClaudeHost extends StatusLineSetup {
   /** The program a Claude Session runs (`InstanceConfig.claudeProgram`). */
   program: string;
-}
-
-/**
- * Reads Launch options from a request. A field left out is Default; a value that is not one
- * of the choices is refused, naming the field (`claude.model`).
- */
-export function parseLaunchOptions(
-  value: unknown,
-): { options: LaunchOptions } | { error: string } {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    return { error: "claude must be an object" };
-  }
-  const given = value as Record<string, unknown>;
-  const options: LaunchOptions = { ...DEFAULT_LAUNCH_OPTIONS };
-  for (const field of ["model", "effort", "advisor"] as const) {
-    const choice = given[field];
-    if (choice === undefined) continue;
-    const choices: readonly unknown[] = LAUNCH_CHOICES[field];
-    if (!choices.includes(choice)) {
-      return {
-        error: `claude.${field} must be one of ${LAUNCH_CHOICES[field].join(", ")}`,
-      };
-    }
-    (options as unknown as Record<string, unknown>)[field] = choice;
-  }
-  if (given.focusView !== undefined) {
-    if (typeof given.focusView !== "boolean") {
-      return { error: "claude.focusView must be true or false" };
-    }
-    options.focusView = given.focusView;
-  }
-  return { options };
 }
 
 /**
@@ -153,26 +115,16 @@ function ownerStatusLine(
   return found;
 }
 
-/** `text` as a single-quoted `sh` word, so nothing in it is expanded or run. */
-function shellWord(text: string): string {
-  return `'${text.replaceAll("'", `'\\''`)}'`;
-}
-
 /**
  * The status line command every launch sets, which Claude Code runs with its status line
- * input (a JSON object) on stdin. It leaves every input for k-bench in the readings folder,
- * one file per Claude Session named after its id (written beside, then moved in, so k-bench
- * never reads half of one), and signals the channel: each carries the Session's Model and
- * Context used, and some the Usage limits too. The name says whose a reading is even once
- * the Session has stopped. Then it runs the owner's own status line on the same input, so it
- * prints exactly what that prints and exits with its status; with no owner status line it
- * prints nothing.
+ * input (a JSON object) on stdin. It leaves every input for k-bench (`leaveReading`), then
+ * runs the owner's own status line on the same input, so it prints exactly what that prints
+ * and exits with its status; with no owner status line it prints nothing.
  *
  * It is plain POSIX `sh` with no `jq`, like the hooks: the server, not the shell, reads the
  * JSON. k-bench's own steps are silenced and can't fail the run. The input is read whole and
  * kept byte for byte: a command substitution drops trailing newlines, so a mark is read after
- * it and dropped. The owner's command, the folder and the file name are single-quoted words,
- * never spliced in as script.
+ * it and dropped. The owner's command is a single-quoted word, never spliced in as script.
  */
 function statusLineCommand(
   owner: string | undefined,
@@ -182,9 +134,7 @@ function statusLineCommand(
   return [
     `input=$(cat; printf x); input=\${input%x};`,
     "{",
-    `dir=${shellWord(readingsDir)}; tmp="$dir/.$$.tmp";`,
-    `printf '%s' "$input" >"$tmp" && mv -f "$tmp" "$dir"/${shellWord(`${sessionId}.json`)} &&`,
-    `tmux wait-for -S ${READINGS_CHANNEL} || rm -f "$tmp";`,
+    leaveReading(readingsDir, sessionId),
     "} >/dev/null 2>&1;",
     owner === undefined ? "exit 0" : `printf '%s' "$input" | sh -c ${shellWord(owner)}`,
   ].join(" ");
@@ -210,15 +160,6 @@ function launchStatusLine(
       ? {}
       : { refreshInterval: owner.refreshInterval }),
   };
-}
-
-/** Every hook of `sets`, an event's groups in the order they are given. */
-function mergeHooks(...sets: Hooks[]): Hooks {
-  const merged: Hooks = {};
-  for (const [event, groups] of sets.flatMap((set) => Object.entries(set))) {
-    merged[event] = [...(merged[event] ?? []), ...groups];
-  }
-  return merged;
 }
 
 /**

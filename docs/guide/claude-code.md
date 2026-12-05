@@ -6,12 +6,12 @@ k-bench starts and resumes Claude Code with its documented command-line flags, a
 
 ## The Prime plans and the Worker builds
 
-Each Workspace's [Prime and Worker](using-k-bench.md#the-prime-and-the-worker) are launched and resumed by k-bench with fixed Launch options:
+Each Workspace's [Prime and Worker](using-k-bench.md#the-prime-and-the-worker) are launched and resumed by k-bench with Launch options it sets for each:
 
 - **The Prime**, in the left Pane, runs Opus at high effort with the advisor off. Use it to think through the work and plan it.
 - **The Worker**, in the right Pane, runs Sonnet at high effort with an Opus advisor. Hand it the plan to carry out.
 
-Both run in [Focus view](#focus-view). You don't choose their Launch options, and k-bench passes them again on every launch. When they start and stop is in [The Prime and the Worker](using-k-bench.md#the-prime-and-the-worker).
+Both run in [Focus view](#focus-view). You don't choose their Launch options: k-bench passes its current ones on every launch, so upgrading k-bench can change them. When they start and stop is in [The Prime and the Worker](using-k-bench.md#the-prime-and-the-worker).
 
 ## Other Sessions
 
