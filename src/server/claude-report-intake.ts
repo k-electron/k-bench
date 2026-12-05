@@ -176,7 +176,11 @@ export class ClaudeReportIntake {
    */
   watch(onStateChange: () => void): ChannelWatch {
     let following = Promise.resolve();
-    const follow = (channel: string, failure: string, take: () => unknown) =>
+    const follow = (
+      channel: string,
+      failure: string,
+      take: () => boolean | Promise<boolean>,
+    ) =>
       this.tmux.watchChannel(channel, () => {
         following = following
           .then(async () => {
