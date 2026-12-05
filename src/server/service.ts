@@ -3,25 +3,14 @@ import { mkdirSync, statSync } from "node:fs";
 import { basename, dirname, resolve } from "node:path";
 import { DEFAULT_LAUNCH_OPTIONS, type LaunchOptions } from "../shared/launch-options.ts";
 import { sessionsByRole } from "../shared/session-roles.ts";
-import type {
-  RightPaneState,
-  SessionActivity,
-  SessionKind,
-  SessionRole,
-  State,
-} from "../shared/state-protocol.ts";
+import type { RightPaneState, SessionRole, State } from "../shared/state-protocol.ts";
 import type { TranscriptPage } from "../shared/transcript-protocol.ts";
-import {
-  ACTIVITY_OPTION,
-  decayWorking,
-  lastChangeOf,
-  activityOf as reportedActivity,
-} from "./claude.ts";
 import { availableName } from "./naming.ts";
 import { Reconciler } from "./reconciler.ts";
 import type { ProgramSession, SessionProgram } from "./session-program.ts";
+import { ACTIVITY_PANE_OPTIONS, type ClaudeSessionStates } from "./session-states.ts";
 import type { Store } from "./store.ts";
-import { type LiveSession, nowInSeconds, type TmuxDriver } from "./tmux.ts";
+import type { TmuxDriver } from "./tmux.ts";
 import { readTranscriptPage } from "./transcript.ts";
 
 /**
@@ -61,19 +50,6 @@ function assertNoRole(session: { role: SessionRole | null }, change: string): vo
       `The ${ROLE_NAMES[session.role]} can't be ${change}`,
     );
   }
-}
-
-/**
- * A Session's state: none for a shell or a Stopped Session. A running Claude Session is in the
- * state its hooks last wrote, and Idle until one has run (see `ACTIVITY_OPTION`).
- */
-function activityOf(
-  session: { kind: SessionKind },
-  live: LiveSession | undefined,
-): SessionActivity | null {
-  return session.kind === "claude" && live
-    ? reportedActivity(live.options[ACTIVITY_OPTION])
-    : null;
 }
 
 function isDirectory(path: string): boolean {
@@ -129,23 +105,22 @@ export class Service {
   private readonly store: Store;
   private readonly tmux: TmuxDriver;
   private readonly program: SessionProgram;
+  private readonly states: ClaudeSessionStates;
   private sessionCreations: Promise<unknown> = Promise.resolve();
   private readonly reconciler: Reconciler;
   private readonly restarts = new Map<string, Promise<void>>();
-  /** How long a Working Session prints nothing before it decays to Idle. */
-  private readonly workingQuietMs: number;
 
   constructor(
     store: Store,
     tmux: TmuxDriver,
     program: SessionProgram,
-    options: { workingQuietMs: number },
+    states: ClaudeSessionStates,
   ) {
     this.store = store;
     this.tmux = tmux;
     this.program = program;
+    this.states = states;
     this.reconciler = new Reconciler(store, tmux);
-    this.workingQuietMs = options.workingQuietMs;
   }
 
   /**
@@ -496,12 +471,12 @@ export class Service {
 
   /**
    * The state, read fresh. Reading it is not free of effects: like `reconcile`, it changes
-   * tmux, writing Idle back to each quiet Working Session (`decayQuietWork`), so the decay
-   * latches.
+   * tmux, since reading the Claude Sessions' states settles quiet Working ones to Idle
+   * (`ClaudeSessionStates.read`).
    */
   async getState(): Promise<State> {
-    const live = await this.reconciler.reconcile();
-    await this.decayQuietWork(live);
+    const live = await this.reconciler.reconcile(ACTIVITY_PANE_OPTIONS);
+    const activityOf = await this.states.read(live);
     const reports = this.store.getClaudeReports();
     return {
       openWorkspaceId: this.openWorkspaceId(),
@@ -515,7 +490,7 @@ export class Service {
           role: session.role,
           status: live.has(session.id) ? "running" : "stopped",
           bell: live.get(session.id)?.bell ?? false,
-          activity: activityOf(session, live.get(session.id)),
+          activity: activityOf(session),
           report: reports.get(session.id) ?? null,
           hasTranscript: session.kind === "claude" && session.transcriptPath !== null,
         })),
@@ -523,29 +498,6 @@ export class Service {
       })),
       usageLimits: this.store.getUsageLimits(),
     };
-  }
-
-  /**
-   * Makes Idle each Working Session that has printed nothing for the quiet time: Claude Code
-   * fires no hook when a turn is interrupted, and a wrong Idle is better than a wrong Working.
-   * The Idle is written back to tmux, so it latches: the redraws an idle Claude Code makes
-   * now and then don't bring Working back, and only a hook or the owner's key moves it on.
-   * Waiting never decays, since a permission prompt doesn't redraw.
-   */
-  private async decayQuietWork(live: Map<string, LiveSession>): Promise<void> {
-    const quietSince = nowInSeconds() - Math.ceil(this.workingQuietMs / 1000);
-    await Promise.all(
-      [...live.values()]
-        .filter(
-          (session) =>
-            reportedActivity(session.options[ACTIVITY_OPTION]) === "working" &&
-            lastChangeOf(session) <= quietSince,
-        )
-        .map(async (session) => {
-          const activity = await decayWorking(this.tmux, session.id, quietSince);
-          if (activity !== undefined) session.options[ACTIVITY_OPTION] = activity;
-        }),
-    );
   }
 
   /**

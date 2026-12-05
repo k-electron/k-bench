@@ -144,6 +144,34 @@ describe("A Claude Session's state", () => {
     await waitForActivity(server, claude.id, "working");
   });
 
+  it("stays Waiting through mouse reports and the terminal's automatic answers, until a key", async () => {
+    const { instance, server, workspace } = await boot();
+    const socket = instance.config.tmuxSocket;
+    const claude = await server.createClaudeSession(workspace.id);
+    const terminal = await server.openTerminal(claude.id);
+    await terminal.waitForOutput("claude-stub ready");
+    typeIntoSession(socket, claude.id, "think");
+    typeIntoSession(socket, claude.id, "ask-permission");
+    await terminal.waitForOutput("claude-stub asking permission");
+
+    // A click, as SGR and as legacy mouse reports, then an answer to a query of tmux's.
+    terminal.type("\x1b[<0;5;5M\x1b[<0;5;5m");
+    terminal.type("\x1b[M !!");
+    terminal.type("\x1b[?1;2c", { automatic: true });
+
+    let spellOver = false;
+    // biome-ignore lint/style/noRestrictedGlobals: proving they don't end Waiting means reading for long enough that one that did would show; there is no outcome to wait for.
+    setTimeout(() => {
+      spellOver = true;
+    }, 1_000);
+    const seen = await activitiesUntil(server, claude.id, () => spellOver);
+    expect(seen).toEqual(new Set(["waiting"]));
+
+    terminal.type("1");
+
+    await waitForActivity(server, claude.id, "working");
+  });
+
   it("is Waiting while a subagent asks permission, and unchanged by a subagent's tool use and finish", async () => {
     const { instance, server, workspace } = await boot();
     const socket = instance.config.tmuxSocket;

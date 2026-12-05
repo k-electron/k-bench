@@ -5,6 +5,7 @@ import {
   type Viewer,
 } from "../../src/server/attachments.ts";
 import { shellCommand } from "../../src/server/session-program.ts";
+import { ClaudeSessionStates } from "../../src/server/session-states.ts";
 import { TmuxDriver } from "../../src/server/tmux.ts";
 import { createTestInstance } from "./instance.ts";
 import { pollUntil } from "./poll.ts";
@@ -28,7 +29,8 @@ export async function bootAttachments(
   const sessions: Sessions = {
     hasRunningShell: async (id) => lookup(id),
   };
-  const attachments = new Attachments(tmux, sessions);
+  const states = new ClaudeSessionStates(tmux, instance.config);
+  const attachments = new Attachments(tmux, sessions, states);
   instance.stopOnDispose(attachments);
   return { attachments, sessionId, socket };
 }

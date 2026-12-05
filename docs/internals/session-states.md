@@ -4,7 +4,7 @@ A running Claude Session is Working, Waiting or Idle (see the [glossary](../../G
 
 ## Mechanism
 
-**Claude Code's hooks**, the way k-bench already follows the conversation ([ADR 0005](../adr/0005-k-bench-launches-claude-code.md)). `src/server/claude.ts` defines them, and `session-program.ts` places them in the `--settings` every launch passes:
+**Claude Code's hooks**, the way k-bench already follows the conversation ([ADR 0005](../adr/0005-k-bench-launches-claude-code.md)). One module, `src/server/session-states.ts`, owns the states: the hooks, the pane options and channel they use, the owner's answer, the quiet decay and the read. `session-program.ts` places its hooks in the `--settings` every launch passes:
 
 | Event                                                 | State   |
 | ----------------------------------------------------- | ------- |
@@ -18,11 +18,11 @@ A running Claude Session is Working, Waiting or Idle (see the [glossary](../../G
 | `Stop`                                                | Idle    |
 | `StopFailure` (an API error ended the turn)           | Idle    |
 
-Each hook writes the state to the tmux pane option `@kb-activity` on its own pane and signals the tmux `wait-for` channel `kb-activity-changed`. The server waits on that channel as it does for [the Bell](bell.md#mechanism), so a change reaches the events WebSocket at once. `list-sessions` reads the option back with the rest of the live state, and the service reports it only for a running Claude Session. An empty option, before any hook has run, reads as Idle.
+Each hook writes the state to the tmux pane option `@kb-activity` on its own pane and signals the tmux `wait-for` channel `kb-activity-changed`. The module waits on that channel as the server does for [the Bell](bell.md#mechanism), and its "state changed" event reaches the events WebSocket at once. `list-sessions` reads the option back with the rest of the live state, in the reconciler's one call, which passes the module's option names through without reading them: so liveness and state come from the same listing, and no second tmux process runs at each poll. A state is reported only for a running Claude Session. An empty option, before any hook has run, reads as Idle.
 
-**The owner's key.** Any key the owner sends a Waiting Session through k-bench makes it Working: `attachments.ts` passes each key to `endWaiting` in `claude.ts`, which changes `@kb-activity` only while it still says Waiting. Input the browser's terminal sends by itself doesn't count, and neither do mouse reports: a scroll or a click isn't an answer.
+**The owner's key.** Any key the owner sends a Waiting Session through k-bench makes it Working: `attachments.ts` tells the module what the owner sent, and the module changes `@kb-activity` only while it still says Waiting. Input the browser's terminal sends by itself doesn't count, and neither do mouse reports: a scroll or a click isn't an answer. Keys sent while an answer is being written are coalesced into one more write after it, so fast typing never has more than one write in flight per Session.
 
-**The quiet decay.** A Working Session that has printed nothing for 15 seconds (`workingQuietMs` in the instance config) becomes Idle. Whenever the service reads the state, it compares tmux's `#{window_activity}`, the time of the Session's last output, with the time the state was last written, which every hook and `endWaiting` stamp in the pane option `@kb-activity-at`. When both are older than the quiet time, `decayWorking` writes Idle back to `@kb-activity`, in one tmux call that checks all three again, so a hook or key that has just written the state is never overwritten. The state feed's [poll](bell.md#the-events-websockets-poll) is what notices the quiet, so there is no timer of its own.
+**The quiet decay.** A Working Session that has printed nothing for 15 seconds (`workingQuietMs` in the instance config) becomes Idle. It settles to Idle only when the state is read, including by a plain request for the state, and only while one is made: there is no timer. Each read compares tmux's `#{window_activity}`, the time of the Session's last output, with the time the state was last written, which every hook and the owner's answer stamp in the pane option `@kb-activity-at`. When both are older than the quiet time, the read writes Idle back to `@kb-activity`, in one tmux call that checks all three again, so a hook or key that has just written the state is never overwritten. With a browser connected, the state feed's [poll](bell.md#the-events-websockets-poll) is what notices the quiet.
 
 ## The marker
 
