@@ -12,8 +12,8 @@ export type SnapshotListener = (snapshot: string) => void;
  *
  * Two things trigger a read: `notify()` and a short-interval poll, which notices what nothing
  * announces (a shell exiting). `notify()` is called by the HTTP layer after a mutation, by
- * the Bell watch when a Bell changes, by the activity watch when a Claude Session's hooks
- * write its state, and by `ClaudeReportIntake` when it stores a conversation or a reading.
+ * the Bell watch when a Bell changes, by `ClaudeSessionStates` when a Claude Session's state
+ * changes, and by `ClaudeReportIntake` when it stores a conversation or a reading.
  * The poll only runs while someone is subscribed.
  *
  * Every snapshot carries a `revision`: the number of `notify()` calls made before its read

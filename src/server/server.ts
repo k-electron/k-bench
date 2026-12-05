@@ -4,12 +4,12 @@ import { serve } from "@hono/node-server";
 import { AccessGuard } from "./access-guard.ts";
 import { createApp } from "./app.ts";
 import { Attachments } from "./attachments.ts";
-import { ACTIVITY_CHANNEL } from "./claude.ts";
 import { ClaudeReportIntake, statusLineReadingsDir } from "./claude-report-intake.ts";
 import type { InstanceConfig } from "./config.ts";
 import { EventSockets } from "./events.ts";
 import { Service } from "./service.ts";
 import { SessionProgram } from "./session-program.ts";
+import { ClaudeSessionStates } from "./session-states.ts";
 import { StateFeed } from "./state-feed.ts";
 import { Store } from "./store.ts";
 import { TerminalSockets } from "./terminal.ts";
@@ -44,9 +44,10 @@ export async function startServer(
     userSettingsDir: config.claudeUserSettingsDir,
     readingsDir,
   });
-  const service = new Service(store, tmux, program, {
+  const states = new ClaudeSessionStates(tmux, {
     workingQuietMs: config.workingQuietMs,
   });
+  const service = new Service(store, tmux, program, states);
   // Anything on the socket that the store does not know is left over: clean it up first.
   await service.reconcile();
   // Conversations and status line readings Claude Sessions reported while k-bench was down.
@@ -54,14 +55,14 @@ export async function startServer(
   await intake.catchUp();
   // A tmux server that outlived the previous k-bench gets this version's hooks.
   await tmux.configure();
-  const attachments = new Attachments(tmux, service);
+  const attachments = new Attachments(tmux, service, states);
   const terminals = new TerminalSockets(attachments);
   const feed = new StateFeed(() => service.getState(), {
     intervalMs: options.statePollMs,
   });
   const events = new EventSockets(feed);
   const bells = tmux.watchBells(() => feed.notify());
-  const activity = tmux.watchChannel(ACTIVITY_CHANNEL, () => feed.notify());
+  const stateChanges = states.watch(() => feed.notify());
   // Reports are taken in at once, whether or not anyone is viewing.
   const reports = intake.watch(() => feed.notify());
 
@@ -112,7 +113,7 @@ export async function startServer(
   const stop = () => {
     stopping ??= (async () => {
       await bells.stop();
-      await activity.stop();
+      await stateChanges.stop();
       await reports.stop();
       events.closeAll();
       // From here on no tmux client this server started is running or starting.

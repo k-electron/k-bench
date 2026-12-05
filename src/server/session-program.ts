@@ -12,8 +12,8 @@ import {
   type LaunchOptions,
   ROLE_LAUNCH_OPTIONS,
 } from "../shared/launch-options.ts";
-import { activityHooks } from "./claude.ts";
 import { conversationHooks, READINGS_CHANNEL } from "./claude-report-intake.ts";
+import { activityHooks } from "./session-states.ts";
 import type { SessionRow } from "./store.ts";
 import { ownerShell } from "./tmux.ts";
 
