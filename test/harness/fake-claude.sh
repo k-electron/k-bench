@@ -10,7 +10,7 @@
 # setting:` line (`none` when there is none), and runs the
 # settings' hook commands as Claude Code does, with the event's JSON on stdin (`session_id`,
 # `hook_event_name` and the event's own fields). SessionStart runs at start (source
-# `startup`, or `resume` for --resume) and on `clear`. Claude Code adds what a SessionStart
+# `startup`, or `resume` for --resume) and on `clear`, its hooks in reverse order. Claude Code adds what a SessionStart
 # or UserPromptSubmit hook prints to the conversation, so the stub prints that as
 # `claude-stub context: <output>`; any other hook's output is dropped. A tool event's hooks
 # run only when their group's `matcher` matches the tool's name, as in Claude Code: none,
@@ -122,9 +122,13 @@ matches() {
 
 # Runs every hook command the settings give for the event $1, with the JSON $2 on stdin,
 # and reports what a hook prints when Claude Code would add it to the conversation. For a
-# tool event, $3 is the tool's name, which each group's matcher is tested against.
+# tool event, $3 is the tool's name, which each group's matcher is tested against. Claude
+# Code runs an event's hooks in parallel, so k-bench must not depend on their order: a
+# SessionStart's run last first here.
 run_hooks() {
   [ -n "$settings" ] || return 0
+  # Each hook to run, as <group>.<hook>.
+  hooks=
   group=0
   while printf '%s' "$settings" |
     plutil -extract "hooks.$1.$group" raw -o - - >/dev/null 2>&1; do
@@ -132,18 +136,27 @@ run_hooks() {
       plutil -extract "hooks.$1.$group.matcher" raw -o - - 2>/dev/null)
     if [ -z "$3" ] || matches "$matcher" "$3"; then
       hook=0
-      while command=$(printf '%s' "$settings" |
-        plutil -extract "hooks.$1.$group.hooks.$hook.command" raw -o - - 2>/dev/null); do
-        output=$(printf '%s\n' "$2" | sh -c "$command")
-        case $1 in
-          SessionStart | UserPromptSubmit)
-            [ -n "$output" ] && echo "claude-stub context: $output"
-            ;;
-        esac
+      while printf '%s' "$settings" |
+        plutil -extract "hooks.$1.$group.hooks.$hook.command" raw -o - - >/dev/null 2>&1; do
+        if [ "$1" = SessionStart ]; then
+          hooks="$group.$hook $hooks"
+        else
+          hooks="$hooks $group.$hook"
+        fi
         hook=$((hook + 1))
       done
     fi
     group=$((group + 1))
+  done
+  for at in $hooks; do
+    command=$(printf '%s' "$settings" |
+      plutil -extract "hooks.$1.${at%.*}.hooks.${at#*.}.command" raw -o - -)
+    output=$(printf '%s\n' "$2" | sh -c "$command")
+    case $1 in
+      SessionStart | UserPromptSubmit)
+        [ -n "$output" ] && echo "claude-stub context: $output"
+        ;;
+    esac
   done
 }
 

@@ -6,8 +6,9 @@ import {
   fakeClaudeSavedConversations,
   fakeClaudeSettings,
   ignoreClaudeSettings,
+  omitTranscriptPath,
 } from "./harness/fake-claude.ts";
-import type { TestServer } from "./harness/instance.ts";
+import { createTestInstance, type State, type TestServer } from "./harness/instance.ts";
 import { pollUntil } from "./harness/poll.ts";
 import type { TerminalClient } from "./harness/terminal.ts";
 import { typeIntoSession } from "./harness/tmux.ts";
@@ -46,7 +47,41 @@ async function quitAndRestart(
   return server.openTerminal(sessionId);
 }
 
+/** Long enough that the state feed never polls in a test: every snapshot was pushed. */
+const NO_POLL = { statePollMs: 600_000 };
+
+function hasTranscript(state: State, sessionId: string): boolean | undefined {
+  const sessions = state.workspaces.flatMap((workspace) => workspace.sessions);
+  return sessions.find((session) => session.id === sessionId)?.hasTranscript;
+}
+
 describe("A Claude Session follows its conversation", () => {
+  it("pushes the conversation it moved to, and its Transcript, to a Device at once", async () => {
+    const instance = createTestInstance();
+    const server = await instance.start(NO_POLL);
+    const folder = instance.makeFolder("project");
+    const workspace = await server.createWorkspace({ folder });
+    // Launched with no transcript to report, so a Transcript the Device hears of can only
+    // be the new conversation's.
+    omitTranscriptPath(instance.config.claudeProgram);
+    const claude = await server.createClaudeSession(workspace.id);
+    const terminal = await server.openTerminal(claude.id);
+    await terminal.waitForOutput("claude-stub ready");
+    const events = await server.openEvents();
+    const before = await events.waitForSnapshot(() => true, "the first snapshot");
+    expect(hasTranscript(before, claude.id)).toBe(false);
+
+    omitTranscriptPath(instance.config.claudeProgram, false);
+    await clear(terminal);
+
+    await events.waitForSnapshot(
+      (state) => hasTranscript(state, claude.id) === true,
+      "the new conversation's Transcript",
+    );
+    const page = await server.request(`/api/sessions/${claude.id}/transcript`);
+    expect(await page.json()).toEqual({ status: "ok", turns: [], before: null });
+  });
+
   it("resumes the conversation it moved to, not the one it was launched with", async () => {
     const { server, workspace } = await boot();
     const claude = await server.createClaudeSession(workspace.id);
