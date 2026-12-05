@@ -3,7 +3,7 @@
 import type { SessionRole } from "./state-protocol.ts";
 
 /**
- * The Launch options: fixed for a Claude Session's life, and stored with it. "default" means
+ * The Launch options a Claude Session starts with. "default" means
  * no flag at all, so the owner's own Claude Code settings apply. k-bench does not check which
  * model and advisor go together: Claude Code rejects a bad pairing at launch, and the error
  * hold shows its message.
@@ -31,9 +31,9 @@ export const DEFAULT_LAUNCH_OPTIONS: LaunchOptions = {
 };
 
 /**
- * The Launch options k-bench sets for a Workspace's Prime and Worker, by role. They are
- * passed on every launch in place of whatever is stored with the Session, so a change here
- * reaches every Prime and Worker at its next launch.
+ * The Launch options k-bench sets for a Workspace's Prime and Worker, by role. Each of their
+ * launches takes them from here, and no row stores them, so a change here reaches every Prime
+ * and Worker at its next launch.
  */
 export const ROLE_LAUNCH_OPTIONS = {
   prime: { model: "opus", effort: "high", advisor: "off", focusView: true },

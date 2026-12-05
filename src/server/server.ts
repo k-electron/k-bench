@@ -4,9 +4,11 @@ import { serve } from "@hono/node-server";
 import { AccessGuard } from "./access-guard.ts";
 import { createApp } from "./app.ts";
 import { Attachments } from "./attachments.ts";
+import { ACTIVITY_CHANNEL, CONVERSATION_CHANNEL, READINGS_CHANNEL } from "./claude.ts";
 import type { InstanceConfig } from "./config.ts";
 import { EventSockets } from "./events.ts";
 import { Service } from "./service.ts";
+import { SessionProgram } from "./session-program.ts";
 import { StateFeed } from "./state-feed.ts";
 import { StatusLineReadings, statusLineReadingsDir } from "./status-line-readings.ts";
 import { Store } from "./store.ts";
@@ -36,12 +38,15 @@ export async function startServer(
 ): Promise<RunningServer> {
   const store = new Store(config.dataDir);
   const readingsDir = statusLineReadingsDir(config.dataDir);
-  const tmux = new TmuxDriver(config.tmuxSocket, {
+  const tmux = new TmuxDriver(config.tmuxSocket);
+  const program = new SessionProgram({
     program: config.claudeProgram,
     userSettingsDir: config.claudeUserSettingsDir,
     readingsDir,
   });
-  const service = new Service(store, tmux, { workingQuietMs: config.workingQuietMs });
+  const service = new Service(store, tmux, program, {
+    workingQuietMs: config.workingQuietMs,
+  });
   // Anything on the socket that the store does not know is left over: clean it up first.
   await service.reconcile();
   // Readings Claude Sessions left while k-bench was down. Each is named after its Session,
@@ -65,17 +70,17 @@ export async function startServer(
   });
   const events = new EventSockets(feed);
   const bells = tmux.watchBells(() => feed.notify());
-  const activity = tmux.watchActivity(() => feed.notify());
+  const activity = tmux.watchChannel(ACTIVITY_CHANNEL, () => feed.notify());
   // A Claude Session's new conversation is stored at once, whether or not anyone is viewing
   // it. One reconcile at a time; stopping waits for the last before the database closes.
   let following = Promise.resolve();
-  const conversations = tmux.watchConversations(() => {
+  const conversations = tmux.watchChannel(CONVERSATION_CHANNEL, () => {
     following = following
       .then(() => service.reconcile())
       .catch((error) => console.error("could not follow a Claude conversation", error));
   });
   // Likewise a status line reading, on the same chain.
-  const statusLines = tmux.watchReadings(() => {
+  const statusLines = tmux.watchChannel(READINGS_CHANNEL, () => {
     following = following
       .then(async () => {
         if (await takeReadings()) feed.notify();

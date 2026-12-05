@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { bootWithWorkspace as boot } from "./harness/boot.ts";
 import { fakeClaudeArgs, fakeClaudeSettings } from "./harness/fake-claude.ts";
-import { otherSessions, type TestServer } from "./harness/instance.ts";
+import {
+  createTestInstance,
+  otherSessions,
+  type TestServer,
+} from "./harness/instance.ts";
+import { writeOldStore } from "./harness/old-store.ts";
 import { pollUntil } from "./harness/poll.ts";
 
 // What reaches Claude Code is the contract with it (ADR-0005), so these tests read the flags,
@@ -152,5 +157,36 @@ describe("Launch options", () => {
     ]);
     expect(await fakeClaudeSettings(again)).toEqual(FOCUS_SETTINGS);
     expect(again.output).toContain("advisor tool disabled: 1");
+  });
+
+  it("of a Claude Session the owner made are kept through an upgrade", async () => {
+    const instance = createTestInstance();
+    const folder = instance.makeFolder("project");
+    writeOldStore(
+      instance,
+      4,
+      `
+      ALTER TABLE sessions ADD COLUMN kind TEXT NOT NULL DEFAULT 'shell';
+      ALTER TABLE sessions ADD COLUMN conversation_id TEXT;
+      ALTER TABLE sessions ADD COLUMN launch_options TEXT;
+      CREATE TABLE claude_last_launch_options (id INTEGER PRIMARY KEY CHECK (id = 1), options TEXT NOT NULL);
+      INSERT INTO workspaces VALUES ('w1', 'project', '${folder}', 0);
+      INSERT INTO sessions VALUES ('s1', 'w1', 'plan', 1, 'claude',
+        '11111111-1111-4111-8111-111111111111',
+        '{"model":"sonnet","effort":"low","advisor":"default","focusView":false}');
+    `,
+    );
+    const server = await instance.start();
+
+    await server.post("/api/sessions/s1/restart");
+    const terminal = await server.openTerminal("s1");
+
+    // `--resume <conversation ID>` finds nothing, so a fresh start with the same ID follows.
+    expect(flagsAfterSessionId(await fakeClaudeArgs(terminal))).toEqual([
+      "--model",
+      "sonnet",
+      "--effort",
+      "low",
+    ]);
   });
 });

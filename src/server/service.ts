@@ -1,11 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdirSync, statSync } from "node:fs";
 import { basename, dirname, resolve } from "node:path";
-import {
-  DEFAULT_LAUNCH_OPTIONS,
-  type LaunchOptions,
-  ROLE_LAUNCH_OPTIONS,
-} from "../shared/launch-options.ts";
+import { DEFAULT_LAUNCH_OPTIONS, type LaunchOptions } from "../shared/launch-options.ts";
 import { sessionsByRole } from "../shared/session-roles.ts";
 import type {
   RightPaneState,
@@ -15,9 +11,15 @@ import type {
   State,
 } from "../shared/state-protocol.ts";
 import type { TranscriptPage } from "../shared/transcript-protocol.ts";
-import type { ClaudeLaunch } from "./claude.ts";
+import {
+  ACTIVITY_OPTION,
+  decayWorking,
+  lastChangeOf,
+  activityOf as reportedActivity,
+} from "./claude.ts";
 import { availableName } from "./naming.ts";
 import { Reconciler } from "./reconciler.ts";
+import type { ProgramSession, SessionProgram } from "./session-program.ts";
 import type { Store } from "./store.ts";
 import { type LiveSession, nowInSeconds, type TmuxDriver } from "./tmux.ts";
 import { readTranscriptPage } from "./transcript.ts";
@@ -63,13 +65,15 @@ function assertNoRole(session: { role: SessionRole | null }, change: string): vo
 
 /**
  * A Session's state: none for a shell or a Stopped Session. A running Claude Session is in the
- * state its hooks last wrote, and Idle until one has run (see `LiveSession.activity`).
+ * state its hooks last wrote, and Idle until one has run (see `ACTIVITY_OPTION`).
  */
 function activityOf(
   session: { kind: SessionKind },
   live: LiveSession | undefined,
 ): SessionActivity | null {
-  return session.kind === "claude" && live ? live.activity : null;
+  return session.kind === "claude" && live
+    ? reportedActivity(live.options[ACTIVITY_OPTION])
+    : null;
 }
 
 function isDirectory(path: string): boolean {
@@ -124,15 +128,22 @@ function makeFolders(folder: string): void {
 export class Service {
   private readonly store: Store;
   private readonly tmux: TmuxDriver;
+  private readonly program: SessionProgram;
   private sessionCreations: Promise<unknown> = Promise.resolve();
   private readonly reconciler: Reconciler;
   private readonly restarts = new Map<string, Promise<void>>();
   /** How long a Working Session prints nothing before it decays to Idle. */
   private readonly workingQuietMs: number;
 
-  constructor(store: Store, tmux: TmuxDriver, options: { workingQuietMs: number }) {
+  constructor(
+    store: Store,
+    tmux: TmuxDriver,
+    program: SessionProgram,
+    options: { workingQuietMs: number },
+  ) {
     this.store = store;
     this.tmux = tmux;
+    this.program = program;
     this.reconciler = new Reconciler(store, tmux);
     this.workingQuietMs = options.workingQuietMs;
   }
@@ -172,7 +183,6 @@ export class Service {
           name: ROLE_NAMES[role],
           role,
           conversationId: randomUUID(),
-          launchOptions: ROLE_LAUNCH_OPTIONS[role],
         });
       }
       return workspace;
@@ -414,22 +424,29 @@ export class Service {
     } else if (taken.has(name) || isRoleName(name)) {
       throw new ServiceError("conflict", `A Session named "${name}" already exists`);
     }
-    const id = randomUUID();
-    // k-bench chooses the Claude conversation's ID, so a restart can name it (ADR-0005).
-    const claude: ClaudeLaunch | undefined = launchOptions && {
-      conversationId: randomUUID(),
-      options: launchOptions,
-      mode: "start",
+    // The Session as it will be stored, once its program has started. k-bench chooses a
+    // Claude conversation's ID, so a restart can name it (ADR-0005).
+    const session: ProgramSession = {
+      id: randomUUID(),
+      kind: launchOptions ? "claude" : "shell",
+      role: null,
+      conversationId: launchOptions ? randomUUID() : null,
+      launchOptions: launchOptions ?? null,
     };
+    const { id } = session;
     await this.reconciler.whileStarting(id, async () => {
-      await this.tmux.createSession(id, workspace.folder, claude);
+      await this.tmux.createSession(
+        id,
+        workspace.folder,
+        this.program.command(session, workspace.folder, { isNew: true }),
+      );
       try {
         this.store.addSession({
           id,
           workspaceId,
           name,
-          conversationId: claude?.conversationId,
-          launchOptions: claude?.options,
+          conversationId: session.conversationId ?? undefined,
+          launchOptions,
         });
       } catch (error) {
         await this.tmux.killSession(id);
@@ -520,11 +537,13 @@ export class Service {
     await Promise.all(
       [...live.values()]
         .filter(
-          (session) => session.activity === "working" && session.lastChange <= quietSince,
+          (session) =>
+            reportedActivity(session.options[ACTIVITY_OPTION]) === "working" &&
+            lastChangeOf(session) <= quietSince,
         )
         .map(async (session) => {
-          const activity = await this.tmux.decayWorking(session.id, quietSince);
-          if (activity !== undefined) session.activity = activity;
+          const activity = await decayWorking(this.tmux, session.id, quietSince);
+          if (activity !== undefined) session.options[ACTIVITY_OPTION] = activity;
         }),
     );
   }
@@ -547,13 +566,9 @@ export class Service {
     return { id: session.id, name: session.name };
   }
 
-  private async startStopped(session: {
-    id: string;
-    folder: string;
-    role: SessionRole | null;
-    conversationId: string | null;
-    launchOptions: LaunchOptions | null;
-  }): Promise<void> {
+  private async startStopped(
+    session: ProgramSession & { folder: string },
+  ): Promise<void> {
     if ((await this.tmux.listSessions()).some((live) => live.id === session.id)) return;
     if (!isDirectory(session.folder)) {
       throw new ServiceError("invalid", `Folder does not exist: ${session.folder}`);
@@ -562,17 +577,7 @@ export class Service {
       this.tmux.createSession(
         session.id,
         session.folder,
-        session.conversationId === null
-          ? undefined
-          : {
-              conversationId: session.conversationId,
-              mode: "resume",
-              // Every Launch option is passed again each time (ADR-0005). A Prime's or
-              // Worker's are k-bench's fixed ones, whatever was stored with it.
-              options: session.role
-                ? ROLE_LAUNCH_OPTIONS[session.role]
-                : (session.launchOptions ?? DEFAULT_LAUNCH_OPTIONS),
-            },
+        this.program.command(session, session.folder),
       ),
     );
   }

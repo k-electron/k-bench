@@ -30,7 +30,7 @@ const ABANDONED_MS = 60_000;
 
 /**
  * Takes the readings Claude Sessions' status lines leave in the readings folder (see the
- * wrapper in claude.ts) into the store: each one's Model and Context used for the Claude
+ * wrapper in session-program.ts) into the store: each one's Model and Context used for the Claude
  * Session that left it, and the owner's Usage limits when it carries them. Each reading is a
  * file holding a whole status line input, named after its Session, so a Session's newer
  * reading replaces one not taken yet, and a reading left by a Session that has stopped since
