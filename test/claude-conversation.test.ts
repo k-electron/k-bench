@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { TranscriptPage } from "../src/shared/transcript-protocol.ts";
 import { bootWithWorkspace as boot } from "./harness/boot.ts";
 import {
   fakeClaudeArgs,
@@ -27,6 +28,21 @@ async function clear(terminal: TerminalClient): Promise<string> {
       return now !== before ? now : undefined;
     },
     { description: "the fake Claude Code to report a new conversation" },
+  );
+}
+
+/**
+ * Waits until the Session's Transcript has no turns: that of a conversation with no messages,
+ * once k-bench has taken it in. Reading a Transcript stores nothing.
+ */
+async function transcriptEmptied(server: TestServer, sessionId: string): Promise<void> {
+  await pollUntil(
+    async () => {
+      const response = await server.request(`/api/sessions/${sessionId}/transcript`);
+      const page = (await response.json()) as TranscriptPage;
+      return page.status === "ok" && page.turns.length === 0;
+    },
+    { description: "the new conversation's Transcript" },
   );
 }
 
@@ -127,7 +143,11 @@ describe("A Claude Session follows its conversation", () => {
     const claude = await server.createClaudeSession(workspace.id);
     const terminal = await server.openTerminal(claude.id);
     await fakeClaudeArgs(terminal);
+    terminal.run("a message in the first conversation");
+    await terminal.waitForOutput("claude-stub heard:");
     const moved = await clear(terminal);
+    // No owner quits within milliseconds of moving on, as a test would.
+    await transcriptEmptied(server, claude.id);
 
     const again = await quitAndRestart(server, claude.id, terminal);
 
