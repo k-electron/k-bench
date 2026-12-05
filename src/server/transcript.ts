@@ -1,5 +1,5 @@
 import { type FileHandle, open } from "node:fs/promises";
-import { basename, isAbsolute } from "node:path";
+import { basename } from "node:path";
 import type { TranscriptPage } from "../shared/transcript-protocol.ts";
 import { isTurnStart, turnsOf } from "./transcript-entries.ts";
 import { readLinesBackward } from "./transcript-pager.ts";
@@ -14,17 +14,6 @@ import { readLinesBackward } from "./transcript-pager.ts";
 /** The conversation a transcript file at `path` holds: Claude Code names it for it. */
 function conversationOf(path: string): string {
   return basename(path, ".jsonl");
-}
-
-/**
- * The transcript file a hook reported for `conversation`, or null unless it is an absolute
- * path to a file named for the conversation, `<conversation>.jsonl` (ADR-0005: anything else
- * is ignored, never guessed at). k-bench never builds the path itself.
- */
-export function transcriptFileOf(conversation: string, reported: string): string | null {
-  return isAbsolute(reported) && basename(reported) === `${conversation}.jsonl`
-    ? reported
-    : null;
 }
 
 /** About how many turns a page holds. */
