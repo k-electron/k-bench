@@ -40,9 +40,9 @@ const FROM_AN_AGENT = '"agent_id"[[:space:]]*:';
 /**
  * The hook that records `activity`, and the time, on its own tmux pane in one tmux call, and
  * signals the channel, unless its stdin matches one of `ignore` (extended regexes). It is
- * built like the conversation hook, for the same reasons: it prints nothing, exits 0
- * whatever happens, and is one line of plain `sh` with no `jq`. The state it writes is
- * k-bench's own word, never taken from stdin.
+ * built like the conversation hook (`claude-report-intake.ts`), for the same reasons: it
+ * prints nothing, exits 0 whatever happens, and is one line of plain `sh` with no `jq`. The
+ * state it writes is k-bench's own word, never taken from stdin.
  */
 function activityHook(activity: SessionActivity, ignore: string[]): string {
   // With nothing to ignore there is no test at all: an empty pattern would match anything.

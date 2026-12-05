@@ -11,7 +11,7 @@ import type {
   UsageLimit,
   UsageLimits,
 } from "../shared/state-protocol.ts";
-import type { ClaudeReading } from "./claude.ts";
+import type { ClaudeReading } from "./claude-report-intake.ts";
 import { availableName } from "./naming.ts";
 
 /**
@@ -537,19 +537,21 @@ export class Store {
    * Records the Claude conversation a Claude Session is now on, with its transcript file or
    * null, in place: no history is kept. The two always change together, so a path never
    * outlives its conversation. A shell Session, or one not stored yet, is left alone.
+   * Returns whether either changed.
    */
   setConversation(
     id: string,
     conversationId: string,
     transcriptPath: string | null,
-  ): void {
-    this.db
+  ): boolean {
+    const { changes } = this.db
       .prepare(
         `UPDATE sessions SET conversation_id = ?, transcript_path = ?
          WHERE id = ? AND kind = 'claude'
            AND (conversation_id IS NOT ? OR transcript_path IS NOT ?)`,
       )
       .run(conversationId, transcriptPath, id, conversationId, transcriptPath);
+    return Number(changes) > 0;
   }
 
   /** What the Workspace's right Pane holds: the Worker and no tabs until it is set. */

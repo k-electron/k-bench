@@ -124,9 +124,8 @@ export class Service {
   }
 
   /**
-   * Kills tmux sessions that have no store record and stores the conversation each Claude
-   * Session is on. Runs at startup, on every state read and whenever Claude Code reports a
-   * conversation.
+   * Kills tmux sessions that have no store record. Called at startup; every state read and
+   * Transcript read does the same.
    */
   async reconcile(): Promise<void> {
     await this.reconciler.reconcile();
@@ -537,7 +536,8 @@ export class Service {
   /**
    * A page of a Session's Transcript, the latest or the one before the cursor `before`, read
    * from the conversation's file its Claude Code reported, or why there is none. Reconciles
-   * first, so a conversation the Session moved to a moment ago is the one read.
+   * first (ADR-0002). A conversation the Session moved to only milliseconds ago may not be
+   * stored yet, so the one before it is read.
    */
   async transcriptPage(sessionId: string, before?: string): Promise<TranscriptPage> {
     await this.reconciler.reconcile();

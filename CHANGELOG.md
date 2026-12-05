@@ -6,6 +6,10 @@ Add notes under Unreleased as you change things. `pnpm release <version>` moves 
 
 ## [Unreleased]
 
+### Fixed
+
+- When a Claude Session moves to a new Claude conversation, as with `/clear`, that conversation and its Transcript now reach every Device at once.
+
 ## [0.11.0] - 2026-12-02
 
 ### Fixed

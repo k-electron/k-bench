@@ -12,7 +12,7 @@ import {
   type LaunchOptions,
   ROLE_LAUNCH_OPTIONS,
 } from "../shared/launch-options.ts";
-import { conversationHooks, READINGS_CHANNEL } from "./claude.ts";
+import { conversationHooks, READINGS_CHANNEL } from "./claude-report-intake.ts";
 import { activityHooks } from "./session-states.ts";
 import type { SessionRow } from "./store.ts";
 import { ownerShell } from "./tmux.ts";
@@ -27,7 +27,7 @@ export type Hooks = Record<
 export interface StatusLineSetup {
   /** The folder of the owner's user-level Claude Code settings (`claudeUserSettingsDir`). */
   userSettingsDir: string;
-  /** The folder the wrapper leaves each reading in, for k-bench to take (`StatusLineReadings`). */
+  /** The folder the wrapper leaves each reading in, for k-bench to take (`ClaudeReportIntake`). */
   readingsDir: string;
 }
 

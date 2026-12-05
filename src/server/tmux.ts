@@ -18,11 +18,6 @@ const WATCH_RETRY_MS = 1_000;
 /** A Session whose program is alive, with what tmux holds about it. */
 export interface LiveSession {
   id: string;
-  /**
-   * The tmux id of the Session's one pane, such as `%3`, which an earlier k-bench's status
-   * line wrapper named its readings after.
-   */
-  pane: string;
   bell: boolean;
   /** When, in epoch seconds, the Session last printed anything (tmux's one-second clock). */
   lastOutput: number;
@@ -287,7 +282,6 @@ export class TmuxDriver {
         "-F",
         [
           "#{session_name}",
-          "#{pane_id}",
           `#{${BELL_OPTION}}`,
           "#{window_activity}",
           ...options.map((option) => `#{${option}}`),
@@ -301,11 +295,9 @@ export class TmuxDriver {
       .split("\n")
       .filter((line) => line.startsWith(PREFIX))
       .map((line) => {
-        const [name = "", pane = "", bell = "", output = "", ...values] =
-          line.split(FIELD);
+        const [name = "", bell = "", output = "", ...values] = line.split(FIELD);
         return {
           id: name.slice(PREFIX.length),
-          pane,
           bell: bell !== "",
           lastOutput: Number(output) || 0,
           options: Object.fromEntries(
