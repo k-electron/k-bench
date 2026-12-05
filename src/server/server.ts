@@ -4,11 +4,13 @@ import { serve } from "@hono/node-server";
 import { AccessGuard } from "./access-guard.ts";
 import { createApp } from "./app.ts";
 import { Attachments } from "./attachments.ts";
+import { ClaudeReportIntake, statusLineReadingsDir } from "./claude-report-intake.ts";
 import type { InstanceConfig } from "./config.ts";
 import { EventSockets } from "./events.ts";
 import { Service } from "./service.ts";
+import { SessionProgram } from "./session-program.ts";
+import { ClaudeSessionStates } from "./session-states.ts";
 import { StateFeed } from "./state-feed.ts";
-import { StatusLineReadings, statusLineReadingsDir } from "./status-line-readings.ts";
 import { Store } from "./store.ts";
 import { TerminalSockets } from "./terminal.ts";
 import { TmuxDriver } from "./tmux.ts";
@@ -36,52 +38,33 @@ export async function startServer(
 ): Promise<RunningServer> {
   const store = new Store(config.dataDir);
   const readingsDir = statusLineReadingsDir(config.dataDir);
-  const tmux = new TmuxDriver(config.tmuxSocket, {
+  const tmux = new TmuxDriver(config.tmuxSocket);
+  const program = new SessionProgram({
     program: config.claudeProgram,
     userSettingsDir: config.claudeUserSettingsDir,
     readingsDir,
   });
-  const service = new Service(store, tmux, { workingQuietMs: config.workingQuietMs });
+  const states = new ClaudeSessionStates(tmux, {
+    workingQuietMs: config.workingQuietMs,
+  });
+  const service = new Service(store, tmux, program, states);
   // Anything on the socket that the store does not know is left over: clean it up first.
   await service.reconcile();
-  // Readings Claude Sessions left while k-bench was down. Each is named after its Session,
-  // except an earlier k-bench's, named after its pane: the live Sessions' panes say whose.
-  const readings = new StatusLineReadings(readingsDir, store);
-  const takeReadings = async () => {
-    const live = await tmux.listSessions();
-    return readings.take(new Map(live.map((session) => [session.pane, session.id])));
-  };
-  try {
-    await takeReadings();
-  } catch (error) {
-    console.error("could not take a status line reading", error);
-  }
+  // Conversations and status line readings Claude Sessions reported while k-bench was down.
+  const intake = new ClaudeReportIntake(store, tmux, readingsDir);
+  await intake.catchUp();
   // A tmux server that outlived the previous k-bench gets this version's hooks.
   await tmux.configure();
-  const attachments = new Attachments(tmux, service);
+  const attachments = new Attachments(tmux, service, states);
   const terminals = new TerminalSockets(attachments);
   const feed = new StateFeed(() => service.getState(), {
     intervalMs: options.statePollMs,
   });
   const events = new EventSockets(feed);
   const bells = tmux.watchBells(() => feed.notify());
-  const activity = tmux.watchActivity(() => feed.notify());
-  // A Claude Session's new conversation is stored at once, whether or not anyone is viewing
-  // it. One reconcile at a time; stopping waits for the last before the database closes.
-  let following = Promise.resolve();
-  const conversations = tmux.watchConversations(() => {
-    following = following
-      .then(() => service.reconcile())
-      .catch((error) => console.error("could not follow a Claude conversation", error));
-  });
-  // Likewise a status line reading, on the same chain.
-  const statusLines = tmux.watchReadings(() => {
-    following = following
-      .then(async () => {
-        if (await takeReadings()) feed.notify();
-      })
-      .catch((error) => console.error("could not take a status line reading", error));
-  });
+  const stateChanges = states.watch(() => feed.notify());
+  // Reports are taken in at once, whether or not anyone is viewing.
+  const reports = intake.watch(() => feed.notify());
 
   // The guard sits in front of everything the server answers, so no route or static file
   // (now or added later) can be reached without the allowed login.
@@ -130,10 +113,8 @@ export async function startServer(
   const stop = () => {
     stopping ??= (async () => {
       await bells.stop();
-      await activity.stop();
-      await conversations.stop();
-      await statusLines.stop();
-      await following;
+      await stateChanges.stop();
+      await reports.stop();
       events.closeAll();
       // From here on no tmux client this server started is running or starting.
       await attachments.stop();

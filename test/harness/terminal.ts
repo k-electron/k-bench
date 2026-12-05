@@ -106,9 +106,12 @@ export class TerminalClient {
     return stripAnsi(this.received);
   }
 
-  /** Types `text` into the terminal. Include "\r" to press Enter. */
-  type(text: string): void {
-    this.send({ type: "input", data: text });
+  /**
+   * Types `text` into the terminal. Include "\r" to press Enter. With `automatic`, it is
+   * input the terminal sent by itself, such as an answer to a query of tmux's.
+   */
+  type(text: string, { automatic }: { automatic?: boolean } = {}): void {
+    this.send({ type: "input", data: text, automatic });
   }
 
   /** Runs a command line: types it and presses Enter. */

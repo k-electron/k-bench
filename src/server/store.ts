@@ -11,7 +11,7 @@ import type {
   UsageLimit,
   UsageLimits,
 } from "../shared/state-protocol.ts";
-import type { ClaudeReading } from "./claude.ts";
+import type { ClaudeReading } from "./claude-report-intake.ts";
 import { availableName } from "./naming.ts";
 
 /**
@@ -128,6 +128,9 @@ const MIGRATIONS: Array<string | ((db: DatabaseSync) => void)> = [
   // The transcript file Claude Code reported for a Claude Session's conversation, null until
   // its hook reports one (a Claude Session launched before this never does).
   "ALTER TABLE sessions ADD COLUMN transcript_path TEXT",
+  // A Prime and a Worker start with k-bench's current Launch options for their role, so their
+  // rows keep none: the copies stored until now were never read.
+  "UPDATE sessions SET launch_options = NULL WHERE role IS NOT NULL",
 ];
 
 /**
@@ -214,7 +217,10 @@ export interface SessionRow {
    * conversation; null for a shell, and until Claude Code reports one.
    */
   transcriptPath: string | null;
-  /** The Launch options a Claude Session was created with; null for a shell Session. */
+  /**
+   * The Launch options the owner created a Claude Session with; null for a shell Session,
+   * and for a Prime or Worker, whose are k-bench's for its role.
+   */
   launchOptions: LaunchOptions | null;
 }
 
@@ -531,19 +537,21 @@ export class Store {
    * Records the Claude conversation a Claude Session is now on, with its transcript file or
    * null, in place: no history is kept. The two always change together, so a path never
    * outlives its conversation. A shell Session, or one not stored yet, is left alone.
+   * Returns whether either changed.
    */
   setConversation(
     id: string,
     conversationId: string,
     transcriptPath: string | null,
-  ): void {
-    this.db
+  ): boolean {
+    const { changes } = this.db
       .prepare(
         `UPDATE sessions SET conversation_id = ?, transcript_path = ?
          WHERE id = ? AND kind = 'claude'
            AND (conversation_id IS NOT ? OR transcript_path IS NOT ?)`,
       )
       .run(conversationId, transcriptPath, id, conversationId, transcriptPath);
+    return Number(changes) > 0;
   }
 
   /** What the Workspace's right Pane holds: the Worker and no tabs until it is set. */
@@ -579,7 +587,7 @@ export class Store {
     name: string;
     /** Makes it a Claude Session running this conversation. */
     conversationId?: string;
-    /** The Launch options of a Claude Session. */
+    /** The Launch options of a Claude Session the owner made. */
     launchOptions?: LaunchOptions;
     /** Makes it the Workspace's Prime or Worker. */
     role?: SessionRole;

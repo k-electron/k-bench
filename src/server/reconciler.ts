@@ -1,17 +1,10 @@
 import type { Store } from "./store.ts";
 import type { LiveSession, TmuxDriver } from "./tmux.ts";
-import { transcriptFileOf } from "./transcript.ts";
-
-/** A conversation ID as Claude Code makes them. Anything else a hook reports is ignored. */
-const CONVERSATION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * Compares the store with what is alive in tmux (ADR-0002). A Session in the store with no
  * live tmux session is Stopped, which callers learn from the returned live ids. A live tmux
- * session on this instance's socket with no store row is an orphan and is killed. A live
- * Claude Session whose Claude Code reported moving to another conversation has the new one
- * stored, so a restart resumes it (ADR-0005), with its transcript file, so its Transcript
- * reads it.
+ * session on this instance's socket with no store row is an orphan and is killed.
  */
 export class Reconciler {
   private readonly store: Store;
@@ -39,19 +32,15 @@ export class Reconciler {
   }
 
   /**
-   * Kills orphans, stores the conversation each live Claude Session is on, and returns the
-   * Sessions that are alive, by id.
+   * Kills orphans and returns the Sessions that are alive, by id, each with the pane options
+   * `paneOptions` names.
    */
-  async reconcile(): Promise<Map<string, LiveSession>> {
-    const live = new Map((await this.tmux.listSessions()).map((s) => [s.id, s]));
-    for (const [id, session] of [...live]) {
-      if (CONVERSATION_ID.test(session.conversation)) {
-        this.store.setConversation(
-          id,
-          session.conversation,
-          transcriptFileOf(session.conversation, session.transcriptPath),
-        );
-      }
+  async reconcile(
+    paneOptions: readonly string[] = [],
+  ): Promise<Map<string, LiveSession>> {
+    const listed = await this.tmux.listSessions(paneOptions);
+    const live = new Map(listed.map((s) => [s.id, s]));
+    for (const id of [...live.keys()]) {
       // Order matters: a Session no longer starting already has its store row.
       if (this.starting.has(id) || this.store.getSession(id)) continue;
       live.delete(id);

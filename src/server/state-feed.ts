@@ -10,9 +10,11 @@ export type SnapshotListener = (snapshot: string) => void;
  * Change detection for the events WebSocket. It reads the state, and whenever the result
  * differs from the last one sent, pushes the fresh snapshot to every subscriber.
  *
- * Two things trigger a read: `notify()`, which the HTTP layer calls after a mutation and the
- * Bell watch calls when a Bell changes, and a short-interval poll, which notices what nothing
- * announces (a shell exiting). The poll only runs while someone is subscribed.
+ * Two things trigger a read: `notify()` and a short-interval poll, which notices what nothing
+ * announces (a shell exiting). `notify()` is called by the HTTP layer after a mutation, by
+ * the Bell watch when a Bell changes, by `ClaudeSessionStates` when a Claude Session's state
+ * changes, and by `ClaudeReportIntake` when it stores a conversation or a reading.
+ * The poll only runs while someone is subscribed.
  *
  * Every snapshot carries a `revision`: the number of `notify()` calls made before its read
  * began. So a snapshot at revision `n` or later shows every change announced by the `n`th

@@ -26,7 +26,7 @@ async function boot(options = {}, config: Partial<InstanceConfig> = {}) {
 }
 
 /** A quiet time short enough for a test, yet well over tmux's one-second activity clock. */
-const QUICK_DECAY = { workingQuietMs: 2_000 };
+const QUICK_SETTLE = { workingQuietMs: 2_000 };
 
 /** Every state the Session is read in, read again and again, until `done`. */
 async function activitiesUntil(
@@ -144,6 +144,34 @@ describe("A Claude Session's state", () => {
     await waitForActivity(server, claude.id, "working");
   });
 
+  it("stays Waiting through mouse reports and the terminal's automatic answers, until a key", async () => {
+    const { instance, server, workspace } = await boot();
+    const socket = instance.config.tmuxSocket;
+    const claude = await server.createClaudeSession(workspace.id);
+    const terminal = await server.openTerminal(claude.id);
+    await terminal.waitForOutput("claude-stub ready");
+    typeIntoSession(socket, claude.id, "think");
+    typeIntoSession(socket, claude.id, "ask-permission");
+    await terminal.waitForOutput("claude-stub asking permission");
+
+    // A click, as SGR and as legacy mouse reports, then an answer to a query of tmux's.
+    terminal.type("\x1b[<0;5;5M\x1b[<0;5;5m");
+    terminal.type("\x1b[M !!");
+    terminal.type("\x1b[?1;2c", { automatic: true });
+
+    let spellOver = false;
+    // biome-ignore lint/style/noRestrictedGlobals: proving they don't end Waiting means reading for long enough that one that did would show; there is no outcome to wait for.
+    setTimeout(() => {
+      spellOver = true;
+    }, 1_000);
+    const seen = await activitiesUntil(server, claude.id, () => spellOver);
+    expect(seen).toEqual(new Set(["waiting"]));
+
+    terminal.type("1");
+
+    await waitForActivity(server, claude.id, "working");
+  });
+
   it("is Waiting while a subagent asks permission, and unchanged by a subagent's tool use and finish", async () => {
     const { instance, server, workspace } = await boot();
     const socket = instance.config.tmuxSocket;
@@ -177,8 +205,8 @@ describe("A Claude Session's state", () => {
     expect(terminal.output).not.toContain("claude-stub context:");
   });
 
-  it("stays Working while Claude Code keeps printing, and decays to Idle once it goes quiet", async () => {
-    const { instance, server, workspace } = await boot({}, QUICK_DECAY);
+  it("stays Working while Claude Code keeps printing, and settles to Idle once it goes quiet", async () => {
+    const { instance, server, workspace } = await boot({}, QUICK_SETTLE);
     const socket = instance.config.tmuxSocket;
     const claude = await server.createClaudeSession(workspace.id);
     const terminal = await server.openTerminal(claude.id);
@@ -195,8 +223,8 @@ describe("A Claude Session's state", () => {
     await waitForActivity(server, claude.id, "idle");
   });
 
-  it("stays Idle once decayed, when Claude Code prints again with no new turn", async () => {
-    const { instance, server, workspace } = await boot({}, QUICK_DECAY);
+  it("stays Idle once settled, when Claude Code prints again with no new turn", async () => {
+    const { instance, server, workspace } = await boot({}, QUICK_SETTLE);
     const socket = instance.config.tmuxSocket;
     const claude = await server.createClaudeSession(workspace.id);
     const terminal = await server.openTerminal(claude.id);
@@ -216,7 +244,7 @@ describe("A Claude Session's state", () => {
   });
 
   it("stays Waiting through a quiet spell", async () => {
-    const { instance, server, workspace } = await boot({}, QUICK_DECAY);
+    const { instance, server, workspace } = await boot({}, QUICK_SETTLE);
     const socket = instance.config.tmuxSocket;
     const claude = await server.createClaudeSession(workspace.id);
     typeIntoSession(socket, claude.id, "think");
@@ -224,10 +252,10 @@ describe("A Claude Session's state", () => {
     await waitForActivity(server, claude.id, "waiting");
 
     let spellOver = false;
-    // biome-ignore lint/style/noRestrictedGlobals: proving it never decays means reading it all through a spell longer than the quiet time; there is no outcome to wait for.
+    // biome-ignore lint/style/noRestrictedGlobals: proving it never settles means reading it all through a spell longer than the quiet time; there is no outcome to wait for.
     setTimeout(() => {
       spellOver = true;
-    }, 2 * QUICK_DECAY.workingQuietMs);
+    }, 2 * QUICK_SETTLE.workingQuietMs);
     const seen = await activitiesUntil(server, claude.id, () => spellOver);
 
     expect(seen).toEqual(new Set(["waiting"]));

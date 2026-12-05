@@ -2,25 +2,6 @@ import { execFile, spawn } from "node:child_process";
 import { userInfo } from "node:os";
 import { promisify } from "node:util";
 import * as pty from "node-pty";
-import type { SessionActivity } from "../shared/state-protocol.ts";
-import {
-  ACTIVITY_AT_OPTION,
-  ACTIVITY_CHANNEL,
-  ACTIVITY_OPTION,
-  type ClaudeLaunch,
-  CONVERSATION_CHANNEL,
-  CONVERSATION_OPTION,
-  claudeCommand,
-  READINGS_CHANNEL,
-  type StatusLineSetup,
-  TRANSCRIPT_OPTION,
-} from "./claude.ts";
-
-/** How Claude Code is launched on this Host: its program, and its status line's folders. */
-export interface ClaudeHost extends StatusLineSetup {
-  /** The program a Claude Session runs (`InstanceConfig.claudeProgram`). */
-  program: string;
-}
 
 const execFileAsync = promisify(execFile);
 
@@ -33,54 +14,46 @@ const BELL_OPTION = "@kb-bell";
 const BELL_CHANNEL = "kb-bell-changed";
 /** How long a channel watch waits before trying again after tmux failed it unexpectedly. */
 const WATCH_RETRY_MS = 1_000;
+/**
+ * How often a channel watch calls back without a signal. Longer than any test waits, so a
+ * test of a push can't pass by it.
+ */
+const WATCH_UNSIGNALLED_MS = 60_000;
 
-/** A Session whose shell is alive, with what tmux holds about it. */
+/** A Session whose program is alive, with what tmux holds about it. */
 export interface LiveSession {
   id: string;
-  /**
-   * The tmux id of the Session's one pane, such as `%3`, which an earlier k-bench's status
-   * line wrapper named its readings after.
-   */
-  pane: string;
   bell: boolean;
-  /**
-   * For a Claude Session, the state Claude Code last reported, as the activity hooks wrote it
-   * (`ACTIVITY_OPTION`): Idle until a hook has run (`activityOf`). Meaningless for a shell.
-   */
-  activity: SessionActivity;
-  /**
-   * When, in epoch seconds, the Session last printed anything or had its state written,
-   * whichever is later (to tmux's one-second clock).
-   */
-  lastChange: number;
-  /**
-   * For a Claude Session, the conversation Claude Code last reported starting, as its hook
-   * wrote it (`CONVERSATION_OPTION`): unchecked, and empty until the hook has run.
-   */
-  conversation: string;
-  /**
-   * For a Claude Session, the transcript file Claude Code reported with that conversation
-   * (`TRANSCRIPT_OPTION`): unchecked, and empty when it reported none.
-   */
-  transcriptPath: string;
+  /** When, in epoch seconds, the Session last printed anything (tmux's one-second clock). */
+  lastOutput: number;
+  /** The pane options the caller named (`listSessions`), by name: empty when unset. */
+  options: Record<string, string>;
 }
-
-const ACTIVITIES: readonly SessionActivity[] = ["working", "waiting", "idle"];
 
 /**
- * A Session's state from what the activity hooks wrote: Idle while it is empty, before any
- * hook has run, or when it isn't a state at all.
+ * Between the fields of a listed Session. More than a tab, which a pane option's value, such
+ * as a path, can hold.
  */
-function activityOf(written: string): SessionActivity {
-  return ACTIVITIES.find((activity) => activity === written) ?? "idle";
-}
+const FIELD = "\t|kb|\t";
 
-/** The tmux format for a Session's state, as the activity hooks wrote it. */
-const ACTIVITY_NOW = `#{${ACTIVITY_OPTION}}`;
-
-/** A tmux format that is true while a Session's state is `activity`. */
-function activityIs(activity: SessionActivity): string {
-  return `#{==:${ACTIVITY_NOW},${activity}}`;
+/**
+ * A change to a pane option that is made only while the option has a given value
+ * (`setPaneOptionIf`). Values go into a tmux format, so each is a plain word or number.
+ */
+export interface PaneOptionChange {
+  option: string;
+  /** The value `option` must have for the change to be made. */
+  from: string;
+  to: string;
+  /**
+   * Makes the change only if, besides, the Session has printed nothing since `time` (epoch
+   * seconds) and the time in the option `stampedBy` is no later.
+   */
+  quietSince?: { time: number; stampedBy: string };
+  /** Another option set with the change, and before it, such as the time it was made. */
+  also?: { option: string; value: string };
+  /** The `wait-for` channel signalled when the change is made. */
+  signal?: string;
 }
 
 /**
@@ -93,49 +66,22 @@ function paneOf(id: string): string {
 }
 
 /**
- * The `set-option` arguments that set the pane option `option` on `pane` to the tmux format
- * `format`, expanded as it is set.
+ * The `set-option` arguments that make the pane option `option` on `pane` `value` while the
+ * tmux format `test` is true, and leave it alone otherwise.
  */
-function setPaneOption(pane: string, option: string, format: string): string[] {
+function setPaneOptionWhile(
+  pane: string,
+  test: string,
+  option: string,
+  value: string,
+): string[] {
+  const format = `#{?${test},${value},#{${option}}}`;
   return ["set-option", "-p", "-F", "-t", pane, option, format];
 }
 
-/**
- * The `set-option` arguments that make the state on `pane` `activity` while the tmux format
- * `test` is true, and leave it alone otherwise.
- */
-function setActivityIf(pane: string, test: string, activity: SessionActivity): string[] {
-  return setPaneOption(pane, ACTIVITY_OPTION, `#{?${test},${activity},${ACTIVITY_NOW}}`);
-}
-
 /** The owner's login shell. */
-function ownerShell(): string {
+export function ownerShell(): string {
   return userInfo().shell || "/bin/zsh";
-}
-
-/**
- * What a Session's pane runs: the owner's shell as a login shell, so their PATH and aliases
- * are present even though launchd provides a bare environment, started in `folder`.
- *
- * The `cd` is needed as well as `new-session -c`: tmux ignores `-c` once the tmux server's own
- * working directory has been deleted, and the shell then starts in that deleted folder. That
- * happens to every server an earlier install started, because upgrading deletes the old app
- * folder, which is the launchd working directory. The folder and shell are passed as
- * arguments, never spliced into the script, so no folder name can break or inject into it.
- * The `cd` runs in zsh with no startup files, not /bin/sh: macOS's /bin/sh is bash, which
- * prints a `getcwd` error when it starts in a deleted folder. A failed `cd` (the folder
- * vanished just now) still starts the shell, as tmux alone would have.
- */
-function sessionCommand(folder: string): string[] {
-  return [
-    "/bin/zsh",
-    "-f",
-    "-c",
-    'cd -- "$1"; exec "$2" -l',
-    "zsh",
-    folder,
-    ownerShell(),
-  ];
 }
 
 /** Binds a wheel key in a copy-mode table to scroll one line, as tmux's default does five. */
@@ -146,7 +92,7 @@ function scrollOneLine(table: string, key: string, command: string): string[] {
 /** Applied to the instance's tmux server whenever a Session is created (idempotent). */
 function serverConfiguration(): string[][] {
   return [
-    // The shell for any pane tmux starts without a command of its own (`sessionCommand`).
+    // The shell for any pane tmux starts without a command of its own.
     ["set", "-g", "default-shell", ownerShell()],
     ["set", "-g", "default-terminal", "tmux-256color"],
     ["set", "-g", "status", "off"],
@@ -209,7 +155,7 @@ export interface TmuxClient {
   kill(signal?: NodeJS.Signals): void;
 }
 
-/** A running watch on the Bells or the conversations (`TmuxDriver.watchBells`). */
+/** A running watch on a channel (`TmuxDriver.watchChannel`). */
 export interface ChannelWatch {
   /** Stops watching; resolves once nothing is left waiting on tmux. Idempotent. */
   stop(): Promise<void>;
@@ -221,15 +167,11 @@ export interface ChannelWatch {
  */
 export class TmuxDriver {
   private readonly socket: string;
-  /** Channel watches, which a new tmux server must wake (see `watchBells`). */
+  /** Channel watches, which a new tmux server must wake (see `watchChannel`). */
   private readonly watches = new Set<ChannelWatcher>();
 
-  /** How a Claude Session is launched on this Host; without it, only shells can start. */
-  private readonly claude: ClaudeHost | undefined;
-
-  constructor(socket: string, claude?: ClaudeHost) {
+  constructor(socket: string) {
     this.socket = socket;
-    this.claude = claude;
   }
 
   private env(): NodeJS.ProcessEnv {
@@ -259,25 +201,14 @@ export class TmuxDriver {
   }
 
   /**
-   * Starts the Session in `folder`, configuring the tmux server as needed: the owner's shell,
-   * or, given `claude`, Claude Code.
+   * Starts the Session in `folder` running `command`, an argument list, configuring the tmux
+   * server as needed.
    */
-  async createSession(id: string, folder: string, claude?: ClaudeLaunch): Promise<void> {
-    let command: string[];
-    if (claude) {
-      if (!this.claude) throw new Error("this TmuxDriver can't launch Claude Code");
-      const { program, ...statusLine } = this.claude;
-      command = claudeCommand({
-        folder,
-        shell: ownerShell(),
-        program,
-        sessionId: id,
-        statusLine,
-        launch: claude,
-      });
-    } else {
-      command = sessionCommand(folder);
-    }
+  async createSession(
+    id: string,
+    folder: string,
+    command: readonly string[],
+  ): Promise<void> {
     await this.run(...serverConfiguration(), [
       "new-session",
       "-d",
@@ -317,34 +248,12 @@ export class TmuxDriver {
   }
 
   /**
-   * Calls `onChange` soon after Claude Code in any Claude Session reports starting a
-   * conversation (and now and then when none did), until stopped; `listSessions` then has
-   * it. Like the Bells, reports are missed only while no tmux server runs.
+   * Calls `onChange` soon after anything signals the `wait-for` channel `channel`, and every
+   * minute while a tmux server runs whether or not anything did, until stopped. So a caller
+   * that missed a signal, or failed to act on one, catches up. With no tmux server it calls
+   * nothing.
    */
-  watchConversations(onChange: () => void): ChannelWatch {
-    return this.watchChannel(CONVERSATION_CHANNEL, onChange);
-  }
-
-  /**
-   * Calls `onChange` soon after Claude Code in any Claude Session reports a new state (and
-   * now and then when none did), until stopped; `listSessions` then has it. Like the Bells,
-   * reports are missed only while no tmux server runs.
-   */
-  watchActivity(onChange: () => void): ChannelWatch {
-    return this.watchChannel(ACTIVITY_CHANNEL, onChange);
-  }
-
-  /**
-   * Calls `onChange` soon after Claude Code in any Claude Session leaves a status line
-   * reading (and now and then when none did), until stopped; `StatusLineReadings` then has it.
-   * Like the Bells, signals are missed only while no tmux server runs; the reading itself
-   * waits in its folder.
-   */
-  watchReadings(onChange: () => void): ChannelWatch {
-    return this.watchChannel(READINGS_CHANNEL, onChange);
-  }
-
-  private watchChannel(channel: string, onChange: () => void): ChannelWatch {
+  watchChannel(channel: string, onChange: () => void): ChannelWatch {
     const watch = new ChannelWatcher(
       [...this.baseArgs(), "wait-for", channel],
       this.env(),
@@ -367,19 +276,22 @@ export class TmuxDriver {
   }
 
   /**
-   * The Sessions whose shell is currently alive on this socket, with their Bells, states and
-   * conversations. The state and conversation are pane options; a session's format reads them,
-   * and its last output, from the session's one window and pane.
+   * The Sessions whose program is currently alive on this socket, with their Bells and the
+   * pane options `options` names. A session's format reads those, and its last output, from
+   * the session's one window and pane.
    */
-  async listSessions(): Promise<LiveSession[]> {
+  async listSessions(options: readonly string[] = []): Promise<LiveSession[]> {
     let stdout: string;
     try {
       stdout = await this.run([
         "list-sessions",
         "-F",
-        // The transcript goes last: it is read as the rest of the line, as a path can hold a
-        // tab. A conversation ID worth keeping can't.
-        `#{session_name}\t#{pane_id}\t#{${BELL_OPTION}}\t#{${ACTIVITY_OPTION}}\t#{${ACTIVITY_AT_OPTION}}\t#{window_activity}\t#{${CONVERSATION_OPTION}}\t#{${TRANSCRIPT_OPTION}}`,
+        [
+          "#{session_name}",
+          `#{${BELL_OPTION}}`,
+          "#{window_activity}",
+          ...options.map((option) => `#{${option}}`),
+        ].join(FIELD),
       ]);
     } catch (error) {
       if (isNoServer(error)) return [];
@@ -389,75 +301,50 @@ export class TmuxDriver {
       .split("\n")
       .filter((line) => line.startsWith(PREFIX))
       .map((line) => {
-        const [
-          name = "",
-          pane = "",
-          bell = "",
-          activity = "",
-          at = "",
-          output = "",
-          conversation = "",
-          ...transcriptPath
-        ] = line.split("\t");
+        const [name = "", bell = "", output = "", ...values] = line.split(FIELD);
         return {
           id: name.slice(PREFIX.length),
-          pane,
           bell: bell !== "",
-          activity: activityOf(activity),
-          lastChange: Math.max(Number(at) || 0, Number(output) || 0),
-          conversation,
-          transcriptPath: transcriptPath.join("\t"),
+          lastOutput: Number(output) || 0,
+          options: Object.fromEntries(
+            options.map((option, index) => [option, values[index] ?? ""]),
+          ),
         };
       });
   }
 
   /**
-   * Makes a Waiting Claude Session Working, for a key the owner sent it, which is how they
-   * answer or deny what it asked (see Waiting in the glossary). Any other state is left
-   * alone. It is one tmux call, sent as the key arrives, so it reads the state the key
-   * answered: a Waiting that a hook writes after it, for the next prompt, stays. It signals
-   * the activity channel only when the Session was Waiting.
+   * Makes `change` to a pane option of the Session if the option still has the value it
+   * changes from, and returns the value it has after, or undefined when the Session has gone.
+   * It is one tmux call, so whatever else writes the option is never overwritten by a change
+   * decided on a value read earlier.
    */
-  async endWaiting(id: string): Promise<void> {
-    const pane = paneOf(id);
-    const isWaiting = activityIs("waiting");
-    await this.run(
-      ["if-shell", "-F", "-t", pane, isWaiting, `wait-for -S ${ACTIVITY_CHANNEL}`],
-      // Stamped before the state is written, while it still says Waiting.
-      setPaneOption(
-        pane,
-        ACTIVITY_AT_OPTION,
-        `#{?${isWaiting},${nowInSeconds()},#{${ACTIVITY_AT_OPTION}}}`,
-      ),
-      setActivityIf(pane, isWaiting, "working"),
-    );
-  }
-
-  /**
-   * Makes a Working Claude Session Idle if it has printed nothing, and had no state written,
-   * since `quietSince` (epoch seconds), and returns the state it is in after. Any other state
-   * is left alone. It is one tmux call, so a hook or the owner's key that writes the state
-   * after it was last read is never overwritten. Returns undefined when the Session has gone.
-   */
-  async decayWorking(
+  async setPaneOptionIf(
     id: string,
-    quietSince: number,
-  ): Promise<SessionActivity | undefined> {
+    change: PaneOptionChange,
+  ): Promise<string | undefined> {
+    const { option, from, to, quietSince, also, signal } = change;
     const pane = paneOf(id);
-    const quiet = [
-      activityIs("working"),
-      `#{e|<=:#{window_activity},${quietSince}}`,
-      `#{e|<=:#{${ACTIVITY_AT_OPTION}},${quietSince}}`,
-    ].reduce((all, test) => `#{&&:${all},${test}}`);
+    const now = `#{${option}}`;
+    const test = [
+      `#{==:${now},${from}}`,
+      ...(quietSince
+        ? [
+            `#{e|<=:#{window_activity},${quietSince.time}}`,
+            `#{e|<=:#{${quietSince.stampedBy}},${quietSince.time}}`,
+          ]
+        : []),
+    ].reduce((all, next) => `#{&&:${all},${next}}`);
+    // In this order: the signal and the other option are decided while `option` still has the
+    // value it changes from.
+    const commands = [
+      ...(signal ? [["if-shell", "-F", "-t", pane, test, `wait-for -S ${signal}`]] : []),
+      ...(also ? [setPaneOptionWhile(pane, test, also.option, also.value)] : []),
+      setPaneOptionWhile(pane, test, option, to),
+      ["display-message", "-p", "-t", pane, now],
+    ];
     try {
-      const stdout = await this.run(setActivityIf(pane, quiet, "idle"), [
-        "display-message",
-        "-p",
-        "-t",
-        pane,
-        ACTIVITY_NOW,
-      ]);
-      return activityOf(stdout.trim());
+      return (await this.run(...commands)).trim();
     } catch (error) {
       if (isNoSuchSession(error)) return undefined;
       throw error;
@@ -525,7 +412,8 @@ export class TmuxDriver {
 /**
  * Waits on a channel with a `tmux wait-for` client, again and again. tmux keeps a
  * signal sent while nobody is waiting for the next wait, so none is lost between two waits.
- * With no tmux server to wait on, it idles until told one has started.
+ * With no tmux server to wait on, it idles until told one has started. While it waits, it
+ * also calls back now and then without a signal.
  */
 class ChannelWatcher implements ChannelWatch {
   private readonly args: string[];
@@ -534,6 +422,7 @@ class ChannelWatcher implements ChannelWatch {
   private readonly onStop: () => void;
   private waiting: { exited: Promise<void>; kill(): void } | undefined;
   private retry: ReturnType<typeof setTimeout> | undefined;
+  private readonly unsignalled: ReturnType<typeof setInterval>;
   /** No tmux server was running at the last wait: nothing is waiting, until one starts. */
   private idle = false;
   /** Bumped whenever a tmux server may have started, so a wait that found none retries. */
@@ -549,6 +438,11 @@ class ChannelWatcher implements ChannelWatch {
     this.env = env;
     this.onChange = handlers.onChange;
     this.onStop = handlers.onStop;
+    this.unsignalled = setInterval(() => {
+      // Only while a wait is on: with no tmux server there is nothing to catch up on.
+      if (this.waiting && !this.stopping) this.onChange();
+    }, WATCH_UNSIGNALLED_MS);
+    this.unsignalled.unref();
   }
 
   serverStarted(): void {
@@ -606,6 +500,7 @@ class ChannelWatcher implements ChannelWatch {
   stop(): Promise<void> {
     this.stopping ??= (async () => {
       clearTimeout(this.retry);
+      clearInterval(this.unsignalled);
       this.onStop();
       const waiting = this.waiting;
       waiting?.kill();

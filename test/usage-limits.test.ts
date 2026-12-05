@@ -1,7 +1,7 @@
 import { chmodSync, existsSync, mkdirSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { statusLineReadingsDir } from "../src/server/status-line-readings.ts";
+import { statusLineReadingsDir } from "../src/server/claude-report-intake.ts";
 import type { UsageLimits } from "../src/shared/state-protocol.ts";
 import { usageLimitViews } from "../web/src/usageLimits.ts";
 import { fakeClaudeStatusLineSetting, runFakeStatusLine } from "./harness/fake-claude.ts";

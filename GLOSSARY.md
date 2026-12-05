@@ -53,7 +53,7 @@ A Session of a Workspace that is neither its Prime nor its Worker: a shell or a 
 _Avoid_: extra session, side session
 
 **Launch options**:
-The model, effort, advisor and Focus view a Claude Session starts with. They are fixed for the Claude Session's life: switching model inside Claude Code changes its **Model**, not its Launch options.
+The model, effort, advisor and Focus view a Claude Session starts with. Switching model inside Claude Code changes its **Model**, not its Launch options. A Claude Session the owner made keeps its Launch options for life. A Prime or Worker gets k-bench's for its role each time it starts, so an upgrade can change them.
 _Avoid_: settings, config, flags
 
 **Stopped**:

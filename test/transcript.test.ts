@@ -7,6 +7,7 @@ import {
   writeReadyMadeTranscript,
 } from "./harness/fake-claude.ts";
 import type { TestServer } from "./harness/instance.ts";
+import { pollUntil } from "./harness/poll.ts";
 import type { TerminalClient } from "./harness/terminal.ts";
 
 // The Transcript route reads the Claude conversation a Claude Session runs now, through the
@@ -68,6 +69,11 @@ describe("The Transcript route", () => {
   it("answers a conversation with no messages yet with no turns", async () => {
     const { server, workspace } = await boot();
     const { claude } = await startedClaude(server, workspace.id);
+    // k-bench takes the report in a moment after Claude Code makes it.
+    await pollUntil(
+      async () => (await transcript(server, claude.id)).status !== "restart",
+      { description: "the Transcript to be followed" },
+    );
 
     expect(await transcript(server, claude.id)).toEqual({
       status: "ok",

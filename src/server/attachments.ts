@@ -23,8 +23,8 @@ export interface Attachment {
    * attached waits for it. After detach or the end it does nothing.
    * `automatic` input is what the viewer's terminal sent by itself (answers to tmux's
    * queries), not what the owner typed, so it never takes the window's size. Anything else
-   * but mouse reports is a key from the owner, which ends Waiting (`TmuxDriver.endWaiting`)
-   * and claims the window (see `claim`).
+   * is the owner's, which claims the window (see `claim`) and, mouse reports aside, answers
+   * the Session (`OwnerInput`).
    */
   input(data: string, options?: { automatic?: boolean }): void;
   /**
@@ -46,6 +46,12 @@ export interface Attachment {
 export interface Sessions {
   /** Whether there is a shell to attach to: a known Session that is running. */
   hasRunningShell(sessionId: string): Promise<boolean>;
+}
+
+/** Who hears what the owner sends a Session. `ClaudeSessionStates` provides it. */
+export interface OwnerInput {
+  /** Input a terminal sent the Session, `automatic` when it sent it by itself. */
+  ownerSent(sessionId: string, data: string, options: { automatic: boolean }): void;
 }
 
 /** A terminal dimension a pty can take: a whole number from 1 to 999. */
@@ -81,7 +87,7 @@ export class Attachments {
   private readonly terminals = new Set<Terminal>();
   private stopping: Promise<void> | undefined;
 
-  constructor(tmux: TmuxDriver, sessions: Sessions) {
+  constructor(tmux: TmuxDriver, sessions: Sessions, ownerInput: OwnerInput) {
     /**
      * Per Session, the terminal that holds its window: the last to claim it, if it is still
      * attached. A Session whose holder left has none, and its window keeps its size.
@@ -103,32 +109,12 @@ export class Attachments {
         if (windowResizes.get(sessionId) === resize) windowResizes.delete(sessionId);
       });
     };
-    /**
-     * Per Session with an `endWaiting` under way, whether another key came meanwhile. A run
-     * of keys asks tmux one at a time, and once more after the last, so no key is dropped.
-     */
-    const endingWaiting = new Map<string, boolean>();
-    const endWaiting = (sessionId: string) => {
-      endingWaiting.set(sessionId, false);
-      // A Session that went away has no state to end; its tmux client's exit reports it.
-      void tmux
-        .endWaiting(sessionId)
-        .catch(() => {})
-        .finally(() => {
-          const again = endingWaiting.get(sessionId);
-          endingWaiting.delete(sessionId);
-          if (again) endWaiting(sessionId);
-        });
-    };
     this.context = {
       tmux,
       sessions,
       holders,
       sizeWindow,
-      ownerTyped: (sessionId) => {
-        if (endingWaiting.has(sessionId)) endingWaiting.set(sessionId, true);
-        else endWaiting(sessionId);
-      },
+      ownerInput,
       forget: (terminal) => {
         this.terminals.delete(terminal);
         if (holders.get(terminal.sessionId) === terminal) {
@@ -192,8 +178,7 @@ interface TerminalContext {
   holders: Map<string, Terminal>;
   /** Resizes the Session's window to its holder's size, after any resize already under way. */
   sizeWindow(sessionId: string): void;
-  /** The owner sent the Session a key, which ends Waiting. */
-  ownerTyped(sessionId: string): void;
+  ownerInput: OwnerInput;
   /** Called once, when the terminal is gone. */
   forget(terminal: Terminal): void;
 }
@@ -275,8 +260,7 @@ class Terminal implements Attachment {
     if (data === "") return;
     if (this.phase === "looking-up") this.pendingInput.push({ data, automatic });
     else if (this.phase === "attached") {
-      if (!automatic && !isOnlyMouseReports(data))
-        this.context.ownerTyped(this.sessionId);
+      this.context.ownerInput.ownerSent(this.sessionId, data, { automatic });
       const write = automatic
         ? () => this.write(data)
         : () => this.writeHeldBackUntilSized(data);
@@ -411,23 +395,6 @@ class Terminal implements Attachment {
       this.write(data);
     }
   }
-}
-
-/**
- * Whether `data` is nothing but mouse reports: what xterm.js sends for a click, a drag or the
- * wheel once tmux asks for the mouse, as SGR (`ESC[<b;x;yM`) or legacy (`ESC[M` and three
- * bytes, none of them ESC). Scrolling or clicking is not the owner answering a Session, so
- * it doesn't end Waiting.
- */
-function isOnlyMouseReports(data: string): boolean {
-  const [before, ...reports] = data.split("\x1b");
-  return (
-    before === "" &&
-    reports.length > 0 &&
-    reports.every(
-      (report) => /^\[<\d+;\d+;\d+[Mm]$/.test(report) || /^\[M.{3}$/su.test(report),
-    )
-  );
 }
 
 /** Whether `promise` settles within `ms`. */
