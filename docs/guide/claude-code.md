@@ -6,12 +6,12 @@ k-bench starts and resumes Claude Code with its documented command-line flags, a
 
 ## The Prime plans and the Worker builds
 
-Each Workspace's [Prime and Worker](using-k-bench.md#the-prime-and-the-worker) are launched and resumed by k-bench with fixed Launch options:
+Each Workspace's [Prime and Worker](using-k-bench.md#the-prime-and-the-worker) are launched and resumed by k-bench with Launch options it sets for each:
 
 - **The Prime**, in the left Pane, runs Opus at high effort with the advisor off. Use it to think through the work and plan it.
 - **The Worker**, in the right Pane, runs Sonnet at high effort with an Opus advisor. Hand it the plan to carry out.
 
-Both run in [Focus view](#focus-view). You don't choose their Launch options, and k-bench passes them again on every launch. When they start and stop is in [The Prime and the Worker](using-k-bench.md#the-prime-and-the-worker).
+Both run in [Focus view](#focus-view). You don't choose their Launch options: k-bench passes its current ones on every launch, so upgrading k-bench can change them. When they start and stop is in [The Prime and the Worker](using-k-bench.md#the-prime-and-the-worker).
 
 ## Other Sessions
 
@@ -70,13 +70,13 @@ For when a Prime or Worker that exits starts again, see [The Prime and the Worke
 
 ### Restarting resumes the conversation
 
-[Restarting](using-k-bench.md#stopped-sessions) a Stopped Claude Session opens no dialog. Claude Code resumes the Claude conversation last running in the Session, with the same Launch options, even after a logout or a Mac restart, so you don't need `/resume`. k-bench knows the conversation by its ID, so it can't pick the wrong one when several share a folder.
+[Restarting](using-k-bench.md#stopped-sessions) a Stopped Claude Session opens no dialog. Claude Code resumes the Claude conversation last running in the Session, with its Launch options, even after a logout or a Mac restart, so you don't need `/resume`. k-bench knows the conversation by its ID, so it can't pick the wrong one when several share a folder.
 
 A Claude Session follows its conversation. When you move to another one inside Claude Code, with `/clear`, `/resume`, `/branch` or `/fork`, k-bench saves it at once, whether or not a browser is open, and a later restart resumes that one. Compacting keeps the same conversation. k-bench does this with a `SessionStart` hook it adds to each Claude Code it launches, for that launch only. The hook prints nothing, and your own settings and hooks are left alone.
 
 It can't follow a move when Claude Code doesn't run hooks: in a folder you haven't trusted, or when your settings have `disableAllHooks`. A restart then resumes the last conversation k-bench knew.
 
-Claude Code saves a conversation only after your first message. If you quit before sending one, including after a `/clear`, the restart starts a fresh conversation with the same ID and Launch options.
+Claude Code saves a conversation only after your first message. If you quit before sending one, including after a `/clear`, the restart starts a fresh conversation with the same ID and its Launch options.
 
 Deleting a Claude Session leaves its conversation alone, so `claude --resume` in a terminal still finds it.
 

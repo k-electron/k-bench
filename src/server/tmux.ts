@@ -14,6 +14,11 @@ const BELL_OPTION = "@kb-bell";
 const BELL_CHANNEL = "kb-bell-changed";
 /** How long a channel watch waits before trying again after tmux failed it unexpectedly. */
 const WATCH_RETRY_MS = 1_000;
+/**
+ * How often a channel watch calls back without a signal. Longer than any test waits, so a
+ * test of a push can't pass by it.
+ */
+const WATCH_UNSIGNALLED_MS = 60_000;
 
 /** A Session whose program is alive, with what tmux holds about it. */
 export interface LiveSession {
@@ -243,9 +248,10 @@ export class TmuxDriver {
   }
 
   /**
-   * Calls `onChange` soon after anything signals the `wait-for` channel `channel` (and now
-   * and then when nothing did), until stopped. Signals are missed only while no tmux server
-   * runs.
+   * Calls `onChange` soon after anything signals the `wait-for` channel `channel`, and every
+   * minute while a tmux server runs whether or not anything did, until stopped. So a caller
+   * that missed a signal, or failed to act on one, catches up. With no tmux server it calls
+   * nothing.
    */
   watchChannel(channel: string, onChange: () => void): ChannelWatch {
     const watch = new ChannelWatcher(
@@ -406,7 +412,8 @@ export class TmuxDriver {
 /**
  * Waits on a channel with a `tmux wait-for` client, again and again. tmux keeps a
  * signal sent while nobody is waiting for the next wait, so none is lost between two waits.
- * With no tmux server to wait on, it idles until told one has started.
+ * With no tmux server to wait on, it idles until told one has started. While it waits, it
+ * also calls back now and then without a signal.
  */
 class ChannelWatcher implements ChannelWatch {
   private readonly args: string[];
@@ -415,6 +422,7 @@ class ChannelWatcher implements ChannelWatch {
   private readonly onStop: () => void;
   private waiting: { exited: Promise<void>; kill(): void } | undefined;
   private retry: ReturnType<typeof setTimeout> | undefined;
+  private readonly unsignalled: ReturnType<typeof setInterval>;
   /** No tmux server was running at the last wait: nothing is waiting, until one starts. */
   private idle = false;
   /** Bumped whenever a tmux server may have started, so a wait that found none retries. */
@@ -430,6 +438,11 @@ class ChannelWatcher implements ChannelWatch {
     this.env = env;
     this.onChange = handlers.onChange;
     this.onStop = handlers.onStop;
+    this.unsignalled = setInterval(() => {
+      // Only while a wait is on: with no tmux server there is nothing to catch up on.
+      if (this.waiting && !this.stopping) this.onChange();
+    }, WATCH_UNSIGNALLED_MS);
+    this.unsignalled.unref();
   }
 
   serverStarted(): void {
@@ -487,6 +500,7 @@ class ChannelWatcher implements ChannelWatch {
   stop(): Promise<void> {
     this.stopping ??= (async () => {
       clearTimeout(this.retry);
+      clearInterval(this.unsignalled);
       this.onStop();
       const waiting = this.waiting;
       waiting?.kill();

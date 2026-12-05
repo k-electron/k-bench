@@ -5,7 +5,7 @@
  */
 
 import type { SessionActivity, SessionKind } from "../shared/state-protocol.ts";
-import type { Hooks } from "./session-program.ts";
+import { type Hooks, mergeHooks, silentHook } from "./claude-commands.ts";
 import {
   type ChannelWatch,
   type LiveSession,
@@ -40,17 +40,15 @@ const FROM_AN_AGENT = '"agent_id"[[:space:]]*:';
 /**
  * The hook that records `activity`, and the time, on its own tmux pane in one tmux call, and
  * signals the channel, unless its stdin matches one of `ignore` (extended regexes). It is
- * built like the conversation hook (`claude-report-intake.ts`), for the same reasons: it
- * prints nothing, exits 0 whatever happens, and is one line of plain `sh` with no `jq`. The
- * state it writes is k-bench's own word, never taken from stdin.
+ * silent and never fails (`silentHook`), and is plain `sh` with no `jq`. The state it writes
+ * is k-bench's own word, never taken from stdin.
  */
 function activityHook(activity: SessionActivity, ignore: string[]): string {
   // With nothing to ignore there is no test at all: an empty pattern would match anything.
   const skip = ignore.length
     ? `printf '%s' "$input" | grep -Eq '${ignore.join("|")}'`
     : "false";
-  return [
-    "{",
+  return silentHook(
     // Read whole either way, so Claude Code never writes to a hook that has gone.
     "input=$(tr -d '\\n');",
     `if ${skip}; then :;`,
@@ -60,8 +58,7 @@ function activityHook(activity: SessionActivity, ignore: string[]): string {
     `\\; set-option -p -t "$TMUX_PANE" ${ACTIVITY_OPTION} ${activity} &&`,
     `tmux wait-for -S ${ACTIVITY_CHANNEL};`,
     "fi;",
-    "} >/dev/null 2>&1; exit 0",
-  ].join(" ");
+  );
 }
 
 /**
@@ -113,18 +110,18 @@ const ACTIVITY_EVENTS: {
 
 /** The hooks k-bench passes for a Claude Session's state, by Claude Code hook event. */
 export function activityHooks(): Hooks {
-  const hooks: Hooks = {};
-  for (const { event, activity, matcher, ignore, anyAgent } of ACTIVITY_EVENTS) {
-    const ignored = [...(anyAgent ? [] : [FROM_AN_AGENT]), ...(ignore ? [ignore] : [])];
-    hooks[event] = [
-      ...(hooks[event] ?? []),
-      {
-        ...(matcher ? { matcher } : {}),
-        hooks: [{ type: "command", command: activityHook(activity, ignored) }],
-      },
-    ];
-  }
-  return hooks;
+  const each = ACTIVITY_EVENTS.map(
+    ({ event, activity, matcher, ignore, anyAgent }): Hooks => {
+      const ignored = [...(anyAgent ? [] : [FROM_AN_AGENT]), ...(ignore ? [ignore] : [])];
+      const command = activityHook(activity, ignored);
+      return {
+        [event]: [
+          { ...(matcher ? { matcher } : {}), hooks: [{ type: "command", command }] },
+        ],
+      };
+    },
+  );
+  return mergeHooks(...each);
 }
 
 /**

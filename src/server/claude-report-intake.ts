@@ -2,7 +2,7 @@
  * What Claude Code reports to k-bench to be kept (ADR-0005): the conversation each Claude
  * Session is on, with its Transcript's file, through a silent `SessionStart` hook, and each
  * Session's Model and Context used and the owner's Usage limits through its status line.
- * `session-program.ts` places the hook and the status line wrapper in each launch.
+ * It owns the shell that leaves each report; `session-program.ts` places it in each launch.
  */
 
 import {
@@ -15,7 +15,7 @@ import {
 } from "node:fs";
 import { basename, isAbsolute, join } from "node:path";
 import type { ClaudeReport } from "../shared/state-protocol.ts";
-import type { Hooks } from "./session-program.ts";
+import { type Hooks, shellWord, silentHook } from "./claude-commands.ts";
 import type { Store } from "./store.ts";
 import type { ChannelWatch, TmuxDriver } from "./tmux.ts";
 
@@ -43,16 +43,14 @@ function sedJsonString(key: string): string {
  * and records both on its own tmux pane in one tmux call, the path empty when there is none,
  * so a path never outlives its conversation, then signals the channel, as the Bell does.
  *
- * Claude Code adds a `SessionStart` hook's output to the conversation, so it prints nothing,
- * and it exits 0 whatever happens, so a missing tool never shows in Claude Code (ADR-0005).
- * It is one line of plain POSIX `sh` with tools every Mac has (no `jq`), because it runs
- * under the owner's own environment. Bare `tmux` reaches k-bench's socket through `$TMUX`,
- * which tmux sets in the pane. The values are passed as arguments, so they cannot inject
- * into a tmux command; k-bench ignores an ID that isn't UUID-shaped, and a path not named
+ * Claude Code adds a `SessionStart` hook's output to the conversation, so it is silent and
+ * never fails (`silentHook`). It is plain POSIX `sh` with tools every Mac has (no `jq`),
+ * because it runs under the owner's own environment. Bare `tmux` reaches k-bench's socket
+ * through `$TMUX`, which tmux sets in the pane. The values are passed as arguments, so they
+ * cannot inject into a tmux command; k-bench ignores an ID that isn't UUID-shaped, and a path not named
  * for the conversation (see `storeConversations`).
  */
-const CONVERSATION_HOOK = [
-  "{",
+const CONVERSATION_HOOK = silentHook(
   "input=$(tr -d '\\n');",
   `id=$(printf '%s' "$input" | sed -n ${sedJsonString("session_id")});`,
   `transcript=$(printf '%s' "$input" | sed -n ${sedJsonString("transcript_path")});`,
@@ -60,8 +58,7 @@ const CONVERSATION_HOOK = [
   `tmux set-option -p -t "$TMUX_PANE" ${CONVERSATION_OPTION} "$id"`,
   `\\; set-option -p -t "$TMUX_PANE" ${TRANSCRIPT_OPTION} "$transcript" &&`,
   `tmux wait-for -S ${CONVERSATION_CHANNEL};`,
-  "} >/dev/null 2>&1; exit 0",
-].join(" ");
+);
 
 /** The hook k-bench passes to follow the conversation. */
 export function conversationHooks(): Hooks {
@@ -90,7 +87,7 @@ function transcriptFileOf(conversation: string, reported: string): string | null
  * wrappers of Claude Sessions launched before that changed still signal this name, and keep
  * doing so until they restart.
  */
-export const READINGS_CHANNEL = "kb-usage-changed";
+const READINGS_CHANNEL = "kb-usage-changed";
 
 /**
  * The folder of an instance's data folder that Claude Sessions leave status line readings in.
@@ -99,6 +96,21 @@ export const READINGS_CHANNEL = "kb-usage-changed";
  */
 export function statusLineReadingsDir(dataDir: string): string {
   return join(dataDir, "usage-readings");
+}
+
+/**
+ * The `sh` the status line wrapper runs to leave its input, held in `$input`, as a Claude
+ * Session's reading: one file per Session, named after its id, written beside, then moved in,
+ * so k-bench never reads half of one, and then the channel is signalled. The name says whose
+ * a reading is even once the Session has stopped. The folder and the file name are
+ * single-quoted words, never spliced in as script.
+ */
+export function leaveReading(readingsDir: string, sessionId: string): string {
+  return [
+    `dir=${shellWord(readingsDir)}; tmp="$dir/.$$.tmp";`,
+    `printf '%s' "$input" >"$tmp" && mv -f "$tmp" "$dir"/${shellWord(`${sessionId}.json`)} &&`,
+    `tmux wait-for -S ${READINGS_CHANNEL} || rm -f "$tmp";`,
+  ].join(" ");
 }
 
 /** A reading k-bench has claimed, renamed so a newer one from the same Session can land. */
@@ -136,9 +148,9 @@ export interface ClaudeReading extends Partial<ClaudeReport> {
  * Session's conversation after the one it was made with.
  *
  * A conversation arrives on the Session's tmux pane (see `CONVERSATION_HOOK`). A status line
- * reading arrives as a file in the readings folder (see the wrapper in `session-program.ts`)
- * holding a whole status line input, named after its Session, so a Session's newer reading
- * replaces one not taken yet, and a reading left by a Session that has stopped since is still
+ * reading arrives as a file in the readings folder (see `leaveReading`) holding a whole
+ * status line input, named after its Session, so a Session's newer reading replaces one not
+ * taken yet, and a reading left by a Session that has stopped since is still
  * its own; its time is when it was written, so readings left while k-bench was down still
  * count from when Claude Code sent them. Files starting with "." other than claimed ones are
  * still being written, and are left alone until they are a minute old, when they are removed
@@ -172,7 +184,10 @@ export class ClaudeReportIntake {
   /**
    * Takes in each report as it arrives, one after another, until stopped, calling
    * `onStateChange` whenever it stores something: a new conversation or Transcript, or any
-   * reading. Stopping waits for the last, after which nothing more is stored.
+   * reading. The watches also call back now and then without a signal
+   * (`TmuxDriver.watchChannel`), so a report whose signal was missed, or that couldn't be
+   * stored then, is picked up later. Stopping waits for the last, after which nothing more is
+   * stored.
    */
   watch(onStateChange: () => void): ChannelWatch {
     let following = Promise.resolve();
