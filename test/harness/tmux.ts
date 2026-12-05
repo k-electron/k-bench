@@ -3,7 +3,7 @@ import {
   ACTIVITY_AT_OPTION,
   ACTIVITY_CHANNEL,
   ACTIVITY_OPTION,
-} from "../../src/server/claude.ts";
+} from "../../src/server/session-states.ts";
 import type { SessionActivity } from "../../src/shared/state-protocol.ts";
 
 /**
