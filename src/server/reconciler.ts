@@ -1,9 +1,23 @@
+import {
+  ACTIVITY_AT_OPTION,
+  ACTIVITY_OPTION,
+  CONVERSATION_OPTION,
+  TRANSCRIPT_OPTION,
+} from "./claude.ts";
 import type { Store } from "./store.ts";
 import type { LiveSession, TmuxDriver } from "./tmux.ts";
 import { transcriptFileOf } from "./transcript.ts";
 
 /** A conversation ID as Claude Code makes them. Anything else a hook reports is ignored. */
 const CONVERSATION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** The pane options read with each live Session: its conversation's, and its state's. */
+const LISTED = [
+  CONVERSATION_OPTION,
+  TRANSCRIPT_OPTION,
+  ACTIVITY_OPTION,
+  ACTIVITY_AT_OPTION,
+];
 
 /**
  * Compares the store with what is alive in tmux (ADR-0002). A Session in the store with no
@@ -43,13 +57,15 @@ export class Reconciler {
    * Sessions that are alive, by id.
    */
   async reconcile(): Promise<Map<string, LiveSession>> {
-    const live = new Map((await this.tmux.listSessions()).map((s) => [s.id, s]));
+    const live = new Map((await this.tmux.listSessions(LISTED)).map((s) => [s.id, s]));
     for (const [id, session] of [...live]) {
-      if (CONVERSATION_ID.test(session.conversation)) {
+      const conversation = session.options[CONVERSATION_OPTION] ?? "";
+      if (CONVERSATION_ID.test(conversation)) {
+        const transcriptPath = session.options[TRANSCRIPT_OPTION] ?? "";
         this.store.setConversation(
           id,
-          session.conversation,
-          transcriptFileOf(session.conversation, session.transcriptPath),
+          conversation,
+          transcriptFileOf(conversation, transcriptPath),
         );
       }
       // Order matters: a Session no longer starting already has its store row.

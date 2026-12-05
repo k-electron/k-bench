@@ -1,68 +1,18 @@
 /**
- * Launching Claude Code for a Claude Session (ADR-0005). k-bench starts it through its
- * documented command-line flags and learns which conversation it is on, and whether it is
- * Working, Waiting or Idle, through silent hooks, and its Model, Context used and the owner's
- * Usage limits through its status line, so everything k-bench knows about Claude Code is in this file: the flags it
- * passes, the hooks, the status line wrapper, and the launcher script that runs it.
+ * What Claude Code reports (ADR-0005): k-bench learns which conversation a Claude Session is
+ * on, and whether it is Working, Waiting or Idle, through silent hooks, and its Model,
+ * Context used and the owner's Usage limits through its status line. Here are those hooks,
+ * the tmux pane options and channels they use, and the reading of a status line input.
+ * `session-program.ts` places the hooks and the status line wrapper in each launch.
  */
 
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-import {
-  DEFAULT_LAUNCH_OPTIONS,
-  LAUNCH_CHOICES,
-  type LaunchOptions,
-} from "../shared/launch-options.ts";
 import type { ClaudeReport, SessionActivity } from "../shared/state-protocol.ts";
-
-/**
- * Reads Launch options from a request. A field left out is Default; a value that is not one
- * of the choices is refused, naming the field (`claude.model`).
- */
-export function parseLaunchOptions(
-  value: unknown,
-): { options: LaunchOptions } | { error: string } {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    return { error: "claude must be an object" };
-  }
-  const given = value as Record<string, unknown>;
-  const options: LaunchOptions = { ...DEFAULT_LAUNCH_OPTIONS };
-  for (const field of ["model", "effort", "advisor"] as const) {
-    const choice = given[field];
-    if (choice === undefined) continue;
-    const choices: readonly unknown[] = LAUNCH_CHOICES[field];
-    if (!choices.includes(choice)) {
-      return {
-        error: `claude.${field} must be one of ${LAUNCH_CHOICES[field].join(", ")}`,
-      };
-    }
-    (options as unknown as Record<string, unknown>)[field] = choice;
-  }
-  if (given.focusView !== undefined) {
-    if (typeof given.focusView !== "boolean") {
-      return { error: "claude.focusView must be true or false" };
-    }
-    options.focusView = given.focusView;
-  }
-  return { options };
-}
-
-/** What a Claude Session is started with. */
-export interface ClaudeLaunch {
-  /** The Claude conversation the Session runs: a UUID k-bench generated at creation. */
-  conversationId: string;
-  options: LaunchOptions;
-  /**
-   * `start` is the first launch, which names the conversation (`--session-id`). `resume` is a
-   * restart, which resumes it (`--resume`) and, when there is nothing to resume, starts it
-   * with that same ID.
-   */
-  mode: "start" | "resume";
-}
+import type { Hooks } from "./session-program.ts";
+import { type LiveSession, nowInSeconds, type TmuxDriver } from "./tmux.ts";
 
 /**
  * The tmux pane user option the conversation hook writes the conversation ID to, on the pane
- * Claude Code runs in, and the tmux `wait-for` channel it signals after (see `TmuxDriver`).
+ * Claude Code runs in, and the tmux `wait-for` channel it signals after.
  */
 export const CONVERSATION_OPTION = "@kb-conversation";
 export const CONVERSATION_CHANNEL = "kb-conversation-changed";
@@ -107,14 +57,14 @@ const CONVERSATION_HOOK = [
 /**
  * The tmux pane user option the activity hooks write a Claude Session's state to (a
  * `SessionActivity`), on the pane Claude Code runs in, and the tmux `wait-for` channel they
- * signal after, so the state feed re-reads at once (see `TmuxDriver`). It is empty until a
+ * signal after, so the state feed re-reads at once. It is empty until a
  * hook has run, which reads as Idle.
  */
 export const ACTIVITY_OPTION = "@kb-activity";
 export const ACTIVITY_CHANNEL = "kb-activity-changed";
 /**
  * The pane option every write of `ACTIVITY_OPTION` stamps with the time, in epoch seconds, so
- * a state written moments ago is never taken for a quiet one (see `TmuxDriver.decayWorking`).
+ * a state written moments ago is never taken for a quiet one (see `decayWorking`).
  */
 export const ACTIVITY_AT_OPTION = "@kb-activity-at";
 
@@ -169,7 +119,7 @@ function activityHook(activity: SessionActivity, ignore: string[]): string {
  *   `ExitPlanMode` is matched as well; if it is, the two agree.
  * - `PostToolUse`, `PostToolUseFailure` and `ElicitationResult`: the owner answered, or a
  *   tool finished, so Working. No hook fires when the owner denies a tool, so the owner's
- *   own key ends Waiting too (see `TmuxDriver.endWaiting`).
+ *   own key ends Waiting too (see `endWaiting`).
  * - `Stop`, and `StopFailure` (fired instead when an API error ends the turn): the turn is
  *   over, so Idle. Neither fires for a subagent.
  * `matcher` is the hook group's tool name matcher, for a tool event. Each hook ignores an
@@ -202,13 +152,16 @@ const ACTIVITY_EVENTS: {
   { event: "StopFailure", activity: "idle" },
 ];
 
-type HookGroups = { matcher?: string; hooks: { type: "command"; command: string }[] }[];
-
-/** Every hook k-bench passes, by Claude Code hook event: the conversation's, then the states'. */
-function launchHooks(): Record<string, HookGroups> {
-  const hooks: Record<string, HookGroups> = {
+/** The hook k-bench passes to follow the conversation. */
+export function conversationHooks(): Hooks {
+  return {
     SessionStart: [{ hooks: [{ type: "command", command: CONVERSATION_HOOK }] }],
   };
+}
+
+/** The hooks k-bench passes for a Claude Session's state, by Claude Code hook event. */
+export function activityHooks(): Hooks {
+  const hooks: Hooks = {};
   for (const { event, activity, matcher, ignore, anyAgent } of ACTIVITY_EVENTS) {
     const ignored = [...(anyAgent ? [] : [FROM_AN_AGENT]), ...(ignore ? [ignore] : [])];
     hooks[event] = [
@@ -222,126 +175,68 @@ function launchHooks(): Record<string, HookGroups> {
   return hooks;
 }
 
-/** Where the status line wrapper finds what it needs on the Host. */
-export interface StatusLineSetup {
-  /** The folder of the owner's user-level Claude Code settings (`claudeUserSettingsDir`). */
-  userSettingsDir: string;
-  /** The folder the wrapper leaves each reading in, for k-bench to take (`StatusLineReadings`). */
-  readingsDir: string;
+const ACTIVITIES: readonly SessionActivity[] = ["working", "waiting", "idle"];
+
+/**
+ * A Session's state from what the activity hooks wrote: Idle while it is empty, before any
+ * hook has run, or when it isn't a state at all.
+ */
+export function activityOf(written: string | undefined): SessionActivity {
+  return ACTIVITIES.find((activity) => activity === written) ?? "idle";
+}
+
+/**
+ * When, in epoch seconds, the Session last printed anything or had its state written,
+ * whichever is later (to tmux's one-second clock).
+ */
+export function lastChangeOf(live: LiveSession): number {
+  return Math.max(Number(live.options[ACTIVITY_AT_OPTION]) || 0, live.lastOutput);
+}
+
+/**
+ * Makes a Waiting Claude Session Working, for a key the owner sent it, which is how they
+ * answer or deny what it asked (see Waiting in the glossary). Any other state is left
+ * alone. It is sent as the key arrives, so it reads the state the key answered: a Waiting
+ * that a hook writes after it, for the next prompt, stays. It signals the activity channel
+ * only when the Session was Waiting.
+ */
+export async function endWaiting(tmux: TmuxDriver, id: string): Promise<void> {
+  await tmux.setPaneOptionIf(id, {
+    option: ACTIVITY_OPTION,
+    from: "waiting",
+    to: "working",
+    also: { option: ACTIVITY_AT_OPTION, value: String(nowInSeconds()) },
+    signal: ACTIVITY_CHANNEL,
+  });
+}
+
+/**
+ * Makes a Working Claude Session Idle if it has printed nothing, and had no state written,
+ * since `quietSince` (epoch seconds), and returns the state it is in after. Any other state
+ * is left alone, as is one a hook or the owner's key wrote after it was last read. Returns
+ * undefined when the Session has gone.
+ */
+export async function decayWorking(
+  tmux: TmuxDriver,
+  id: string,
+  quietSince: number,
+): Promise<SessionActivity | undefined> {
+  const after = await tmux.setPaneOptionIf(id, {
+    option: ACTIVITY_OPTION,
+    from: "working",
+    to: "idle",
+    quietSince: { time: quietSince, stampedBy: ACTIVITY_AT_OPTION },
+  });
+  return after === undefined ? undefined : activityOf(after);
 }
 
 /**
  * The tmux `wait-for` channel the status line wrapper signals once it has left a reading in
- * the readings folder (see `TmuxDriver.watchReadings`). Named for the Usage limits, which
+ * the readings folder (see `StatusLineReadings`). Named for the Usage limits, which
  * its readings carried first: the wrappers of Claude Sessions launched before that changed
  * still signal this name, and keep doing so until they restart.
  */
 export const READINGS_CHANNEL = "kb-usage-changed";
-
-/** The owner's own status line, from their Claude Code settings. */
-interface OwnerStatusLine {
-  command: string;
-  padding?: number;
-  refreshInterval?: number;
-}
-
-/**
- * The status line Claude Code would run in `folder` without k-bench: the one in the first of
- * the local, project and user settings that sets one, as Claude Code ranks them. Null when
- * none does, and "unreadable" when any of those files exists but can't be read or parsed, or
- * its status line isn't a command: k-bench then can't tell which one Claude Code would run.
- */
-function ownerStatusLine(
-  folder: string,
-  userSettingsDir: string,
-): OwnerStatusLine | null | "unreadable" {
-  const files = [
-    join(folder, ".claude", "settings.local.json"),
-    join(folder, ".claude", "settings.json"),
-    join(userSettingsDir, "settings.json"),
-  ];
-  let found: OwnerStatusLine | null = null;
-  for (const file of files) {
-    let settings: unknown;
-    try {
-      settings = JSON.parse(readFileSync(file, "utf8"));
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") continue;
-      return "unreadable";
-    }
-    if (typeof settings !== "object" || settings === null) return "unreadable";
-    const statusLine = (settings as { statusLine?: unknown }).statusLine;
-    if (statusLine === undefined || found) continue;
-    if (typeof statusLine !== "object" || statusLine === null) return "unreadable";
-    const { command, padding, refreshInterval } = statusLine as Record<string, unknown>;
-    if (typeof command !== "string") return "unreadable";
-    found = {
-      command,
-      ...(typeof padding === "number" ? { padding } : {}),
-      ...(typeof refreshInterval === "number" ? { refreshInterval } : {}),
-    };
-  }
-  return found;
-}
-
-/** `text` as a single-quoted `sh` word, so nothing in it is expanded or run. */
-function shellWord(text: string): string {
-  return `'${text.replaceAll("'", `'\\''`)}'`;
-}
-
-/**
- * The status line command every launch sets, which Claude Code runs with its status line
- * input (a JSON object) on stdin. It leaves every input for k-bench in the readings folder,
- * one file per Claude Session named after its id (written beside, then moved in, so k-bench
- * never reads half of one), and signals the channel: each carries the Session's Model and
- * Context used, and some the Usage limits too. The name says whose a reading is even once
- * the Session has stopped. Then it runs the owner's own status line on the same input, so it
- * prints exactly what that prints and exits with its status; with no owner status line it
- * prints nothing.
- *
- * It is plain POSIX `sh` with no `jq`, like the hooks: the server, not the shell, reads the
- * JSON. k-bench's own steps are silenced and can't fail the run. The input is read whole and
- * kept byte for byte: a command substitution drops trailing newlines, so a mark is read after
- * it and dropped. The owner's command, the folder and the file name are single-quoted words,
- * never spliced in as script.
- */
-function statusLineCommand(
-  owner: string | undefined,
-  readingsDir: string,
-  sessionId: string,
-): string {
-  return [
-    `input=$(cat; printf x); input=\${input%x};`,
-    "{",
-    `dir=${shellWord(readingsDir)}; tmp="$dir/.$$.tmp";`,
-    `printf '%s' "$input" >"$tmp" && mv -f "$tmp" "$dir"/${shellWord(`${sessionId}.json`)} &&`,
-    `tmux wait-for -S ${READINGS_CHANNEL} || rm -f "$tmp";`,
-    "} >/dev/null 2>&1;",
-    owner === undefined ? "exit 0" : `printf '%s' "$input" | sh -c ${shellWord(owner)}`,
-  ].join(" ");
-}
-
-/**
- * The `statusLine` every launch sets: the wrapper above around the owner's own status line,
- * with its `padding` and `refreshInterval`. Undefined when the owner's settings can't be
- * read, so their status line, whatever it is, stays in charge and only the readings stop.
- */
-function launchStatusLine(
-  folder: string,
-  sessionId: string,
-  setup: StatusLineSetup,
-): object | undefined {
-  const owner = ownerStatusLine(folder, setup.userSettingsDir);
-  if (owner === "unreadable") return undefined;
-  return {
-    type: "command",
-    command: statusLineCommand(owner?.command, setup.readingsDir, sessionId),
-    ...(owner?.padding === undefined ? {} : { padding: owner.padding }),
-    ...(owner?.refreshInterval === undefined
-      ? {}
-      : { refreshInterval: owner.refreshInterval }),
-  };
-}
 
 /** One Usage limit as a status line input reports it, in milliseconds since the epoch. */
 export interface UsageReading {
@@ -445,145 +340,4 @@ function field(value: unknown, name: string): unknown {
   return typeof value === "object" && value !== null && !Array.isArray(value)
     ? (value as Record<string, unknown>)[name]
     : undefined;
-}
-
-/**
- * The `--settings` every launch passes: k-bench's hooks, its status line, Claude Code's
- * `dark` theme and, with Focus view on, its keys. The theme is fixed, not a Launch option:
- * the owner's own theme may be `light`, which colours some text near-black, unreadable on
- * k-bench's dark terminal. Focus view needs both keys: it does nothing without the
- * fullscreen renderer, and fullscreen is not the default on every machine. `--settings`
- * applies to that launch only and adds to the owner's own settings and hooks, or outranks
- * them (the status line replaces theirs, which the wrapper then runs), leaving their files
- * unchanged.
- */
-function launchSettings(focusView: boolean, statusLine: object | undefined): string {
-  return JSON.stringify({
-    hooks: launchHooks(),
-    ...(statusLine ? { statusLine } : {}),
-    theme: "dark",
-    ...(focusView ? { viewMode: "focus", tui: "fullscreen" } : {}),
-  });
-}
-
-/**
- * The flags that follow the one naming the conversation. This is where Launch options become
- * flags: a Default option adds nothing. Advisor Off is not a flag (there is none): the
- * launcher sets `CLAUDE_CODE_DISABLE_ADVISOR_TOOL=1` for it. `--settings` is always passed,
- * for k-bench's hooks, its status line and the dark theme.
- */
-function launchOptionArguments(
-  options: LaunchOptions,
-  statusLine: object | undefined,
-): string[] {
-  const { model, effort, advisor, focusView } = options;
-  return [
-    ...(model === "default" ? [] : ["--model", model]),
-    ...(effort === "default" ? [] : ["--effort", effort]),
-    ...(advisor === "default" || advisor === "off" ? [] : ["--advisor", advisor]),
-    "--settings",
-    launchSettings(focusView, statusLine),
-  ];
-}
-
-/** Printed, and waited on, when Claude Code exits with an error. */
-const ERROR_MESSAGE = "Claude Code exited with an error. Press any key to close.";
-
-/**
- * Runs Claude Code in the folder, then ends the pane on status 0. On any other status it holds
- * the screen, so the error above it can be read, until a key is pressed. There is no shell
- * underneath: whichever way it ends, the pane ends with it.
- *
- * A restart (mode "resume") tries `--resume <conversation ID>` first. Claude Code saves a
- * conversation only after its first message, so with nothing to resume that fails with exit 1
- * and the launcher tries once more with `--session-id <conversation ID>`. This is safe
- * without looking at Claude Code's files (ADR-0005): `--session-id` fails with exit 1 on an
- * ID that already has a conversation, so the two attempts can never both run one conversation
- * and neither can fork or overwrite it. Both attempts get every Launch option, because
- * `--resume` does not restore `--settings`. Advisor Off sets
- * `CLAUDE_CODE_DISABLE_ADVISOR_TOOL=1` for both, because leaving out `--advisor` is not
- * enough when the owner's settings turn the advisor on.
- *
- * Arguments, never script text: the folder, the program, whether the advisor is off (1 or 0),
- * the mode, the conversation ID, then the option flags. It is plain POSIX `sh` (the wait for
- * a key uses `stty` and `dd`, not `read -n`, which zsh spells differently), so it runs the
- * same under macOS's bash-as-sh and any `sh`. The `cd` is repeated because the owner's login
- * startup files may change directory.
- */
-const LAUNCHER = `
-cd -- "$1"
-program=$2
-advisor_off=$3
-mode=$4
-conversation=$5
-shift 5
-[ "$advisor_off" = 1 ] && export CLAUDE_CODE_DISABLE_ADVISOR_TOOL=1
-if [ "$mode" = resume ]; then
-  "$program" --resume "$conversation" "$@"
-  [ "$?" -eq 0 ] && exit 0
-fi
-"$program" --session-id "$conversation" "$@"
-status=$?
-[ "$status" -eq 0 ] && exit 0
-printf '\\n%s\\n' '${ERROR_MESSAGE}'
-saved=$(stty -g)
-stty -icanon -echo min 1 time 0
-dd bs=1 count=1 >/dev/null 2>&1
-stty "$saved"
-exit "$status"
-`;
-
-/**
- * What a Claude Session's pane runs, as an argument list for `tmux new-session`.
- *
- * Three programs, each there for a reason:
- * 1. zsh with no startup files changes into `folder`. tmux ignores `-c` once its own working
- *    directory has been deleted (see `sessionCommand` in tmux.ts), and bash prints a
- *    `getcwd` error then.
- * 2. The owner's login shell (`shell`) runs `exec "$@"`. It only exists to give the launcher
- *    the owner's PATH, so `claude` resolves as in a terminal on the Host, even though
- *    launchd provides a bare environment. It is interactive too, because the Claude Code
- *    installer adds itself to PATH in `.zshrc`, which a login shell alone does not read.
- * 3. `/bin/sh` runs the launcher.
- *
- * The folder, the program and every flag are positional arguments, never spliced into a
- * script, so nothing in them can break or inject into it.
- */
-export function claudeCommand(input: {
-  folder: string;
-  shell: string;
-  program: string;
-  /** The Claude Session's id, which its status line readings are named after. */
-  sessionId: string;
-  statusLine: StatusLineSetup;
-  launch: ClaudeLaunch;
-}): string[] {
-  const { folder, shell, program, sessionId, statusLine, launch } = input;
-  return [
-    "/bin/zsh",
-    "-f",
-    "-c",
-    'cd -- "$1"; shift; exec "$@"',
-    "zsh",
-    folder,
-    shell,
-    "-l",
-    "-i",
-    "-c",
-    'exec "$@"',
-    "kb-login",
-    "/bin/sh",
-    "-c",
-    LAUNCHER,
-    "kb-launcher",
-    folder,
-    program,
-    launch.options.advisor === "off" ? "1" : "0",
-    launch.mode,
-    launch.conversationId,
-    ...launchOptionArguments(
-      launch.options,
-      launchStatusLine(folder, sessionId, statusLine),
-    ),
-  ];
 }

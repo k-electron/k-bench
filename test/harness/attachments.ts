@@ -4,6 +4,7 @@ import {
   type Sessions,
   type Viewer,
 } from "../../src/server/attachments.ts";
+import { shellCommand } from "../../src/server/session-program.ts";
 import { TmuxDriver } from "../../src/server/tmux.ts";
 import { createTestInstance } from "./instance.ts";
 import { pollUntil } from "./poll.ts";
@@ -21,7 +22,8 @@ export async function bootAttachments(
   const socket = instance.config.tmuxSocket;
   const tmux = new TmuxDriver(socket);
   const sessionId = "session-under-test";
-  await tmux.createSession(sessionId, instance.makeFolder("project"));
+  const folder = instance.makeFolder("project");
+  await tmux.createSession(sessionId, folder, shellCommand(folder));
   const lookup = options.lookup ?? ((id: string) => id === sessionId);
   const sessions: Sessions = {
     hasRunningShell: async (id) => lookup(id),

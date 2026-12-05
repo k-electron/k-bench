@@ -40,14 +40,14 @@ A Claude Session's Launch options, conversation ID and transcript file are not i
 
 ## Launch options
 
-`{model, effort, advisor, focusView}`, defined in `src/shared/launch-options.ts`. A field left out is Default, which passes no flag, so the owner's own Claude Code settings apply. `src/server/claude.ts` maps each choice to Claude Code's flags.
+`{model, effort, advisor, focusView}`, defined in `src/shared/launch-options.ts`. A field left out is Default, which passes no flag, so the owner's own Claude Code settings apply. `src/server/session-program.ts` maps each choice to Claude Code's flags.
 
 - `model`: `default`, `fable`, `opus`, `sonnet` or `haiku`.
 - `effort`: `default`, `low`, `medium`, `high`, `xhigh` or `max`.
 - `advisor`: `default`, `off`, `fable`, `opus` or `sonnet`.
 - `focusView`: a boolean, `false` by default.
 
-A Prime or Worker is always launched with k-bench's fixed options for its role, whatever is stored with it.
+A Prime or Worker is always launched with k-bench's current options for its role, and none are stored with it.
 
 ## WebSockets
 

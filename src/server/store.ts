@@ -128,6 +128,9 @@ const MIGRATIONS: Array<string | ((db: DatabaseSync) => void)> = [
   // The transcript file Claude Code reported for a Claude Session's conversation, null until
   // its hook reports one (a Claude Session launched before this never does).
   "ALTER TABLE sessions ADD COLUMN transcript_path TEXT",
+  // A Prime and a Worker start with k-bench's current Launch options for their role, so their
+  // rows keep none: the copies stored until now were never read.
+  "UPDATE sessions SET launch_options = NULL WHERE role IS NOT NULL",
 ];
 
 /**
@@ -214,7 +217,10 @@ export interface SessionRow {
    * conversation; null for a shell, and until Claude Code reports one.
    */
   transcriptPath: string | null;
-  /** The Launch options a Claude Session was created with; null for a shell Session. */
+  /**
+   * The Launch options the owner created a Claude Session with; null for a shell Session,
+   * and for a Prime or Worker, whose are k-bench's for its role.
+   */
   launchOptions: LaunchOptions | null;
 }
 
@@ -579,7 +585,7 @@ export class Store {
     name: string;
     /** Makes it a Claude Session running this conversation. */
     conversationId?: string;
-    /** The Launch options of a Claude Session. */
+    /** The Launch options of a Claude Session the owner made. */
     launchOptions?: LaunchOptions;
     /** Makes it the Workspace's Prime or Worker. */
     role?: SessionRole;

@@ -2,9 +2,9 @@ import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import type { LaunchOptions } from "../shared/launch-options.ts";
 import { REVISION_HEADER } from "../shared/state-protocol.ts";
-import { parseLaunchOptions } from "./claude.ts";
 import { DirectoryError, listDirectories } from "./directories.ts";
 import { type Service, ServiceError } from "./service.ts";
+import { parseLaunchOptions } from "./session-program.ts";
 import { mountStatic } from "./static.ts";
 
 /**

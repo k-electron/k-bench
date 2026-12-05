@@ -1,3 +1,4 @@
+import { endWaiting } from "./claude.ts";
 import type { Size, TmuxClient, TmuxDriver } from "./tmux.ts";
 
 /**
@@ -23,7 +24,7 @@ export interface Attachment {
    * attached waits for it. After detach or the end it does nothing.
    * `automatic` input is what the viewer's terminal sent by itself (answers to tmux's
    * queries), not what the owner typed, so it never takes the window's size. Anything else
-   * but mouse reports is a key from the owner, which ends Waiting (`TmuxDriver.endWaiting`)
+   * but mouse reports is a key from the owner, which ends Waiting (`endWaiting`)
    * and claims the window (see `claim`).
    */
   input(data: string, options?: { automatic?: boolean }): void;
@@ -108,16 +109,15 @@ export class Attachments {
      * of keys asks tmux one at a time, and once more after the last, so no key is dropped.
      */
     const endingWaiting = new Map<string, boolean>();
-    const endWaiting = (sessionId: string) => {
+    const answer = (sessionId: string) => {
       endingWaiting.set(sessionId, false);
       // A Session that went away has no state to end; its tmux client's exit reports it.
-      void tmux
-        .endWaiting(sessionId)
+      void endWaiting(tmux, sessionId)
         .catch(() => {})
         .finally(() => {
           const again = endingWaiting.get(sessionId);
           endingWaiting.delete(sessionId);
-          if (again) endWaiting(sessionId);
+          if (again) answer(sessionId);
         });
     };
     this.context = {
@@ -127,7 +127,7 @@ export class Attachments {
       sizeWindow,
       ownerTyped: (sessionId) => {
         if (endingWaiting.has(sessionId)) endingWaiting.set(sessionId, true);
-        else endWaiting(sessionId);
+        else answer(sessionId);
       },
       forget: (terminal) => {
         this.terminals.delete(terminal);
