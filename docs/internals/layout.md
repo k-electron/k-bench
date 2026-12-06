@@ -51,7 +51,7 @@ Vite, React, Tailwind, shadcn/ui and xterm.js; `@/` aliases `web/src/`. `main.ts
 State and connections:
 
 - `api.ts`: the typed client for the HTTP API.
-- `stateClient.ts`: the events WebSocket kept connected, and waiting for a change to show, with no React. `useAppState.ts` mirrors it into React and builds the owner's actions. It lays a right Pane change over every snapshot until one from the Host shows it, so an older snapshot can't swap the Pane back.
+- `stateClient.ts`: the events WebSocket kept connected, waiting for a change to show, and showing the owner's change before the Host has it, with no React. It lays pending changes (a reorder, a right Pane change) over the newest snapshot, oldest first, and never edits a snapshot, so an older snapshot can't undo a change and a refused one just stops showing. `useAppState.ts` mirrors its state into React and builds the owner's actions, and keeps nothing pending itself.
 - `terminalConnection.ts`: one terminal's WebSocket, with no React and no xterm.js: when it retries and when it stops for good, and when it claims the Session's window ([ADR 0011](../adr/0011-k-bench-decides-each-sessions-window-size-not-tmux.md)). The browser's counterpart of `attachments.ts`.
 
 Views:

@@ -1,13 +1,18 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { LaunchOptions } from "../../src/shared/launch-options.ts";
-import { sessionsByRole } from "../../src/shared/session-roles.ts";
 import {
   EVENTS_PATH,
   type RightPaneState,
   type State,
 } from "../../src/shared/state-protocol.ts";
 import { ApiError, api, type Change } from "./api";
-import { createStateClient, type StateClient } from "./stateClient";
+import {
+  createStateClient,
+  reorderingSessions,
+  reorderingWorkspaces,
+  type StateClient,
+  settingRightPane,
+} from "./stateClient";
 
 /** The events WebSocket URL: the server pushes a full state snapshot on every change. */
 function eventsUrl(): string {
@@ -76,30 +81,6 @@ export interface Actions {
   reorderSessions(workspaceId: string, ids: string[]): Promise<void>;
 }
 
-/** A change to a Workspace's right Pane, shown before the Host's snapshots have it. */
-interface PendingRightPane {
-  workspaceId: string;
-  change: (current: RightPaneState) => RightPaneState;
-}
-
-/** `state` with the right Pane changes still on their way applied, oldest first. */
-function withPendingRightPanes(
-  state: State | undefined,
-  pending: readonly PendingRightPane[],
-): State | undefined {
-  if (!state || pending.length === 0) return state;
-  return {
-    ...state,
-    workspaces: state.workspaces.map((w) => ({
-      ...w,
-      rightPane: pending.reduce(
-        (rightPane, p) => (p.workspaceId === w.id ? p.change(rightPane) : rightPane),
-        w.rightPane,
-      ),
-    })),
-  };
-}
-
 /**
  * The Workspaces and Sessions the server reports, and the owner's actions on them.
  *
@@ -108,9 +89,8 @@ function withPendingRightPanes(
  * client resyncs at once when the tab regains focus, since a socket that slept with the
  * device may look open but be dead.
  *
- * A change to a right Pane shows at once and stays shown until a snapshot has it: a snapshot
- * the Host sent before it got the change must not take the Pane back meanwhile, which would
- * swap the terminal under the owner's typing.
+ * Reordering and setting a right Pane go through the client's `showChange`, so they show at
+ * once and stay shown until a snapshot has them. This hook keeps nothing pending itself.
  */
 export function useAppState(): {
   state: State | undefined;
@@ -122,9 +102,6 @@ export function useAppState(): {
   error: string | undefined;
 } {
   const [state, setState] = useState<State>();
-  const [pendingRightPanes, setPendingRightPanes] = useState<readonly PendingRightPane[]>(
-    [],
-  );
   const [error, setError] = useState<string>();
   const clientRef = useRef<StateClient>(undefined);
 
@@ -149,21 +126,16 @@ export function useAppState(): {
       await whenShown(await request);
     };
     /**
-     * Shows a change to a Workspace's right Pane at once, over every snapshot, until `save`
-     * finishes: once its change shows, or it was refused or timed out, the Host's state rules.
+     * Shows a change at once, over every snapshot, until one has it. A refused or failed
+     * save only stops it showing: the owner sees the Host's state, and the action ends.
      */
-    const showRightPane = async (
-      workspaceId: string,
-      change: (current: RightPaneState) => RightPaneState,
-      save: () => Promise<unknown>,
+    const showChange = async (
+      apply: (state: State) => State,
+      save: Promise<Change<unknown>>,
     ) => {
-      const pending: PendingRightPane = { workspaceId, change };
-      setPendingRightPanes((list) => [...list, pending]);
-      try {
-        await save();
-      } finally {
-        setPendingRightPanes((list) => list.filter((p) => p !== pending));
-      }
+      const client = clientRef.current;
+      if (!client) return void (await save.catch(() => undefined));
+      await client.showChange({ apply, save }).catch(() => undefined);
     };
     /** For the actions with no form: a refusal goes in `error` rather than rejecting. */
     const reporting = async <T>(request: () => Promise<T>): Promise<T | undefined> => {
@@ -189,31 +161,15 @@ export function useAppState(): {
         }
       },
       updateWorkspace: (id, changes) => act(api.updateWorkspace(id, changes)),
-      reorderWorkspaces: (ids) => {
-        setState(
-          (current) =>
-            current && {
-              ...current,
-              workspaces: ids.flatMap(
-                (id) => current.workspaces.find((w) => w.id === id) ?? [],
-              ),
-            },
-        );
-        // A refused order sends no snapshot: resync for one, putting the order right.
-        return act(api.reorderWorkspaces(ids)).catch(() => clientRef.current?.resync());
-      },
+      reorderWorkspaces: (ids) =>
+        showChange(reorderingWorkspaces(ids), api.reorderWorkspaces(ids)),
       openWorkspace: async (id) => {
         await reporting(() => act(api.openWorkspace(id)));
       },
       setRightPane: (workspaceId, rightPane) =>
-        showRightPane(
-          workspaceId,
-          () => rightPane,
-          // A refused change sends no snapshot: resync for one, putting the Pane right.
-          () =>
-            act(api.setRightPane(workspaceId, rightPane)).catch(() =>
-              clientRef.current?.resync(),
-            ),
+        showChange(
+          settingRightPane(workspaceId, rightPane),
+          api.setRightPane(workspaceId, rightPane),
         ),
       deleteWorkspace: (id) => act(api.deleteWorkspace(id)),
       createSession: (workspaceId) =>
@@ -230,37 +186,15 @@ export function useAppState(): {
       restartSession: async (sessionId) => {
         await reporting(() => act(api.restartSession(sessionId)));
       },
-      reorderSessions: (workspaceId, ids) => {
-        setState(
-          (current) =>
-            current && {
-              ...current,
-              workspaces: current.workspaces.map((w) =>
-                w.id === workspaceId
-                  ? {
-                      ...w,
-                      sessions: [
-                        ...sessionsByRole(w.sessions).primeAndWorker,
-                        ...ids.flatMap((id) => w.sessions.find((s) => s.id === id) ?? []),
-                      ],
-                    }
-                  : w,
-              ),
-            },
-        );
-        // A refused order sends no snapshot: resync for one, putting the order right.
-        return act(api.reorderSessions(workspaceId, ids)).catch(() =>
-          clientRef.current?.resync(),
-        );
-      },
+      reorderSessions: (workspaceId, ids) =>
+        showChange(
+          reorderingSessions(workspaceId, ids),
+          api.reorderSessions(workspaceId, ids),
+        ),
     };
   }, []);
 
-  const shown = useMemo(
-    () => withPendingRightPanes(state, pendingRightPanes),
-    [state, pendingRightPanes],
-  );
-  return { state: shown, actions, error };
+  return { state, actions, error };
 }
 
 const ActionsContext = createContext<Actions | undefined>(undefined);
