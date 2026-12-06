@@ -90,7 +90,7 @@ export interface Actions {
  * device may look open but be dead.
  *
  * Reordering and setting a right Pane go through the client's `showChange`, so they show at
- * once and stay shown until a snapshot has them. This hook keeps nothing pending itself.
+ * once and stay shown until a snapshot has them.
  */
 export function useAppState(): {
   state: State | undefined;

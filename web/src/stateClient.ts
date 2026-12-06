@@ -34,7 +34,12 @@ export interface ShownChange {
   /** How the change alters the state. Called with the state the change lands on. */
   apply: (state: State) => State;
   /** The save, answering with the revision from which snapshots show the change. */
-  save: Promise<{ revision: number }>;
+  save: Promise<Answer>;
+}
+
+/** What a change's request answered with: the revision from which snapshots show it. */
+export interface Answer {
+  revision: number;
 }
 
 /**
@@ -62,7 +67,7 @@ export interface StateClient {
    * Resolves once state shows `change`: true, or false if it timed out first (or the client
    * was closed). Resolves true at once if the snapshot that shows it already arrived.
    */
-  whenShown(change: { revision: number }): Promise<boolean>;
+  whenShown(change: Answer): Promise<boolean>;
   /**
    * Reconnects for a fresh snapshot, whose first message is the current truth. For a socket
    * that may be dead (the device slept).
@@ -80,11 +85,22 @@ const MAX_BACKOFF_MS = 10_000;
  */
 const DEFAULT_SHOW_TIMEOUT_MS = 5_000;
 
+/** An answer, and the events connection open when it came. */
+interface Answered extends Answer {
+  connection: number;
+}
+
+/**
+ * Whether a snapshot at `revision`, on the connection numbered `current`, shows the change
+ * `answered`. A connection opened after the answer reads state after it, too.
+ */
+function showsChange(answered: Answered, current: number, revision: number): boolean {
+  return answered.connection < current || revision >= answered.revision;
+}
+
 /** A `whenShown` call waiting for a snapshot that shows its change. */
 interface Waiter {
-  revision: number;
-  /** The events connection open when the change was answered. */
-  connection: number;
+  answered: Answered;
   /** True when a snapshot showed the change, false when the wait timed out. */
   done: (shown: boolean) => void;
 }
@@ -93,7 +109,7 @@ interface Waiter {
 interface Pending {
   apply: (state: State) => State;
   /** Set once the save is answered; until then the change stays shown. */
-  answered?: { revision: number; connection: number };
+  answered?: Answered;
 }
 
 /**
@@ -185,10 +201,7 @@ export function createStateClient(options: StateClientOptions): StateClient {
   /** Stops showing the changes whose snapshot has arrived. True if any stopped. */
   const dropShown = (current: number): boolean => {
     const remaining = pending.filter(
-      ({ answered }) =>
-        !answered ||
-        // A connection opened after the change was answered reads state after it, too.
-        !(answered.connection < current || (latest ?? -1) >= answered.revision),
+      ({ answered }) => !answered || !showsChange(answered, current, latest ?? -1),
     );
     const dropped = remaining.length < pending.length;
     pending = remaining;
@@ -225,10 +238,7 @@ export function createStateClient(options: StateClientOptions): StateClient {
       dropShown(current);
       refresh();
       for (const waiter of [...waiters]) {
-        // A connection opened after the change was answered reads state after it, too.
-        if (waiter.connection < current || revision >= waiter.revision) {
-          waiter.done(true);
-        }
+        if (showsChange(waiter.answered, current, revision)) waiter.done(true);
       }
     };
     opened.onclose = () => {
@@ -241,15 +251,15 @@ export function createStateClient(options: StateClientOptions): StateClient {
 
   connect();
 
-  const whenShown = ({ revision }: { revision: number }): Promise<boolean> => {
+  const whenShown = ({ revision }: Answer): Promise<boolean> => {
     if (closed) return Promise.resolve(false);
+    const answered = { revision, connection };
     // The snapshot may well arrive before the response that names its revision.
-    if ((latest ?? -1) >= revision) return Promise.resolve(true);
+    if (showsChange(answered, connection, latest ?? -1)) return Promise.resolve(true);
     return new Promise((resolve) => {
       const timer = setTimeout(() => waiter.done(false), showTimeoutMs);
       const waiter: Waiter = {
-        revision,
-        connection,
+        answered,
         done: (shown) => {
           clearTimeout(timer);
           waiters.delete(waiter);
@@ -273,11 +283,12 @@ export function createStateClient(options: StateClientOptions): StateClient {
     },
     whenShown,
     async showChange({ apply, save }) {
-      if (closed) return false;
+      // Nothing to show, but the save's failure still reaches the caller.
+      if (closed) return save.then(() => false);
       const change: Pending = { apply };
       pending.push(change);
       refresh();
-      let answer: { revision: number };
+      let answer: Answer;
       try {
         answer = await save;
       } catch (failure) {
@@ -287,7 +298,7 @@ export function createStateClient(options: StateClientOptions): StateClient {
         throw failure;
       }
       if (!pending.includes(change)) return whenShown(answer);
-      change.answered = { revision: answer.revision, connection };
+      change.answered = { ...answer, connection };
       if (dropShown(connection)) refresh();
       return whenShown(answer);
     },
