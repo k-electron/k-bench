@@ -29,7 +29,7 @@ What each module owns, and any rule that lives only there. The code says how.
 - `claude-commands.ts`: what the Session program, the states and the intake share to put commands into a launch: the hooks' shape, the silent hook and shell quoting.
 - `reconciler.ts`: squares the store with tmux: liveness and orphans only ([ADR 0002](../adr/0002-tmux-is-the-source-of-truth-for-liveness.md)). It kills tmux sessions with no store row, sparing those being started, at startup, on every state read and on every Transcript read.
 - `transcript.ts`: the Transcript reader, the only module that reads Claude Code's transcript files. Claude Code documents where they live but not their lines, which change between releases, so an entry it doesn't recognise becomes a raw item, never an error ([ADR 0005](../adr/0005-k-bench-launches-claude-code.md)). `transcript-pager.ts` reads whole lines backwards from the end of the file a chunk at a time, so a long conversation opens as fast as a short one, and `transcript-entries.ts` turns Claude Code's entries into turns of k-bench's own items.
-- `attachments.ts`: a browser terminal's whole life on a Session, including which terminal holds the Session's window and sizes it ([ADR 0011](../adr/0011-k-bench-decides-each-sessions-window-size-not-tmux.md)), and telling `session-states.ts` what the owner sends. `terminal.ts` is the terminal WebSocket, a thin adapter onto it.
+- `attachments.ts`: a browser terminal's whole life on a Session, including one window object per Session, private to the module, that owns [ADR 0011](../adr/0011-k-bench-decides-each-sessions-window-size-not-tmux.md). It also tells `session-states.ts` what the owner sends. `terminal.ts` is the terminal WebSocket, a thin adapter onto it.
 - `state-feed.ts`: change detection and revisions for the events WebSocket, `events.ts`.
 - `directories.ts`: a folder's subfolders, for the folder picker.
 - `naming.ts`: the "(2)"-style suffix for a name already taken.
@@ -51,7 +51,7 @@ Vite, React, Tailwind, shadcn/ui and xterm.js; `@/` aliases `web/src/`. `main.ts
 State and connections:
 
 - `api.ts`: the typed client for the HTTP API.
-- `stateClient.ts`: the events WebSocket kept connected, and waiting for a change to show, with no React. `useAppState.ts` mirrors it into React and builds the owner's actions. It lays a right Pane change over every snapshot until one from the Host shows it, so an older snapshot can't swap the Pane back.
+- `stateClient.ts`: the events WebSocket kept connected, waiting for a change to show, and showing the owner's change before the Host has it, with no React. It lays pending changes (a reorder, a right Pane change) over the newest snapshot, oldest first, and never edits a snapshot, so an older snapshot can't undo a change and a refused one just stops showing. `useAppState.ts` mirrors its state into React and builds the owner's actions, and keeps nothing pending itself.
 - `terminalConnection.ts`: one terminal's WebSocket, with no React and no xterm.js: when it retries and when it stops for good, and when it claims the Session's window ([ADR 0011](../adr/0011-k-bench-decides-each-sessions-window-size-not-tmux.md)). The browser's counterpart of `attachments.ts`.
 
 Views:
