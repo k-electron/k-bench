@@ -85,41 +85,28 @@ export class Attachments {
   private readonly context: TerminalContext;
   /** Every terminal that is not yet gone. */
   private readonly terminals = new Set<Terminal>();
+  /** Per Session, its window, for as long as a terminal on it is not gone or a resize runs. */
+  private readonly windows = new Map<string, SessionWindow>();
   private stopping: Promise<void> | undefined;
 
   constructor(tmux: TmuxDriver, sessions: Sessions, ownerInput: OwnerInput) {
-    /**
-     * Per Session, the terminal that holds its window: the last to claim it, if it is still
-     * attached. A Session whose holder left has none, and its window keeps its size.
-     */
-    const holders = new Map<string, Terminal>();
-    /** Per Session with window resizes under way, the last of them. They run in order. */
-    const windowResizes = new Map<string, Promise<void>>();
-    const sizeWindow = (sessionId: string) => {
-      const resize = (windowResizes.get(sessionId) ?? Promise.resolve())
-        .then(async () => {
-          // The holder's size when this runs, so a run of resizes ends on the newest.
-          const holder = holders.get(sessionId);
-          if (holder) await tmux.resizeWindow(sessionId, holder.currentSize);
-        })
-        // A Session that went away has no window to size.
-        .catch(() => {});
-      windowResizes.set(sessionId, resize);
-      void resize.then(() => {
-        if (windowResizes.get(sessionId) === resize) windowResizes.delete(sessionId);
-      });
-    };
     this.context = {
       tmux,
       sessions,
-      holders,
-      sizeWindow,
       ownerInput,
+      windowOf: (sessionId) => {
+        let window = this.windows.get(sessionId);
+        if (!window) {
+          const created = new SessionWindow(tmux, sessionId, () => {
+            if (this.windows.get(sessionId) === created) this.windows.delete(sessionId);
+          });
+          window = created;
+          this.windows.set(sessionId, created);
+        }
+        return window;
+      },
       forget: (terminal) => {
         this.terminals.delete(terminal);
-        if (holders.get(terminal.sessionId) === terminal) {
-          holders.delete(terminal.sessionId);
-        }
       },
     };
   }
@@ -175,12 +162,144 @@ export class Attachments {
 interface TerminalContext {
   tmux: TmuxDriver;
   sessions: Sessions;
-  holders: Map<string, Terminal>;
-  /** Resizes the Session's window to its holder's size, after any resize already under way. */
-  sizeWindow(sessionId: string): void;
   ownerInput: OwnerInput;
+  /** The Session's window, the same object for every terminal on the Session. */
+  windowOf(sessionId: string): SessionWindow;
   /** Called once, when the terminal is gone. */
   forget(terminal: Terminal): void;
+}
+
+/**
+ * A Session's window, ADR-0011's rules in one place. It owns:
+ * - which terminal holds the window: the last to claim it, if it is still attached. A Session
+ *   whose holder left has none, and its window keeps its size;
+ * - the queue of tmux window resizes, run in order, each to the holder's size when it runs;
+ * - whether the shell has reached the holder's size: cleared whenever the holder changes or
+ *   the holder resizes, and only the holder's size counts;
+ * - the wait that holds typing back until the shell has the holder's size (`holdTypingBack`).
+ */
+class SessionWindow {
+  private holder: Terminal | undefined;
+  private shellReached = false;
+  /** The last of the window resizes under way. They run in order. */
+  private lastResize: Promise<void> | undefined;
+  /** The terminals on the Session that are not gone. */
+  private members = 0;
+
+  private readonly tmux: TmuxDriver;
+  private readonly sessionId: string;
+  /** Called when no terminal is on the window and no resize is under way. */
+  private readonly retire: () => void;
+
+  constructor(tmux: TmuxDriver, sessionId: string, retire: () => void) {
+    this.tmux = tmux;
+    this.sessionId = sessionId;
+    this.retire = retire;
+  }
+
+  join(): void {
+    this.members++;
+  }
+
+  /** A terminal is gone: if it held the window, it lets go, and the window keeps its size. */
+  leave(terminal: Terminal): void {
+    if (this.holder === terminal) this.holder = undefined;
+    this.members--;
+    this.retireIfIdle();
+  }
+
+  /** Makes `terminal` the holder, and sizes the window to it. Nothing if it already is. */
+  claim(terminal: Terminal): void {
+    if (this.holder === terminal) return;
+    this.holder = terminal;
+    this.shellReached = false;
+    this.sizeWindow();
+  }
+
+  /** The window follows the holder's resizes. Nothing if `terminal` is not the holder. */
+  resized(terminal: Terminal): void {
+    if (this.holder !== terminal) return;
+    this.shellReached = false;
+    this.sizeWindow();
+  }
+
+  /**
+   * Typing claims the window. The window is resized on that claim, not before this key, and
+   * the shell's terminal follows the window only some time later. So when a terminal that
+   * doesn't hold the window starts typing, its first character goes in alone and the rest
+   * waits until the shell sees that terminal's size, or half a second has gone by. The same
+   * holds for a holder whose window was sized for it a moment ago and not yet reached the
+   * shell, such as one that claimed as it attached or resized.
+   *
+   * Calls `write` with each part of `data` once it may go in, and returns when all has. The
+   * first character, or a whole escape sequence, goes in at once unless `terminal` already
+   * holds the window at a size the shell has. `attached` says whether to go on waiting.
+   */
+  async holdTypingBack(
+    terminal: Terminal,
+    data: string,
+    write: (part: string) => void,
+    attached: () => boolean,
+  ): Promise<void> {
+    if (this.holder === terminal && this.shellReached) return write(data);
+    if (!attached()) return;
+    this.claim(terminal);
+    try {
+      if (await this.shellHasSizeOf(terminal)) {
+        this.markReached(terminal);
+        return write(data);
+      }
+      // An escape sequence must not be cut, so it goes in whole.
+      const head = data.startsWith("\x1b")
+        ? data
+        : String.fromCodePoint(data.codePointAt(0) ?? 0);
+      write(head);
+      for (let i = 0; i < 50 && attached(); i++) {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        if (await this.shellHasSizeOf(terminal)) break;
+      }
+      this.markReached(terminal);
+      if (data.length > head.length) write(data.slice(head.length));
+    } catch {
+      // The Session went away while we were waiting; the tmux client's exit reports that.
+      write(data);
+    }
+  }
+
+  /**
+   * Whether the shell has `terminal`'s size now, not when the key arrived: a resize during
+   * the wait changes the size the shell will get.
+   */
+  private async shellHasSizeOf(terminal: Terminal): Promise<boolean> {
+    const size = await this.tmux.shellSize(this.sessionId);
+    const { cols, rows } = terminal.currentSize;
+    return size.cols === cols && size.rows === rows;
+  }
+
+  private markReached(terminal: Terminal): void {
+    if (this.holder === terminal) this.shellReached = true;
+  }
+
+  private sizeWindow(): void {
+    const resize = (this.lastResize ?? Promise.resolve())
+      .then(async () => {
+        // The holder's size when this runs, so a run of resizes ends on the newest.
+        if (this.holder) {
+          await this.tmux.resizeWindow(this.sessionId, this.holder.currentSize);
+        }
+      })
+      // A Session that went away has no window to size.
+      .catch(() => {});
+    this.lastResize = resize;
+    void resize.then(() => {
+      if (this.lastResize === resize) this.lastResize = undefined;
+      this.retireIfIdle();
+    });
+  }
+
+  private retireIfIdle(): void {
+    if (this.members === 0 && !this.lastResize) this.retire();
+  }
 }
 
 class Terminal implements Attachment {
@@ -192,12 +311,8 @@ class Terminal implements Attachment {
   private phase: Phase = "looking-up";
   /** The viewer has been told the terminal ended, or has left: it is told nothing more. */
   private viewerDone = false;
+  private readonly window: SessionWindow;
   private size: Size;
-  /**
-   * The Session's program has seen this terminal's size since the window was last sized for
-   * it. Until then, what the owner types is held back (see `writeHeldBackUntilSized`).
-   */
-  private sizeReached = false;
   private client: TmuxClient | undefined;
   /** Input sent before the tmux client was attached, in order. */
   private pendingInput: Array<{ data: string; automatic: boolean }> = [];
@@ -209,6 +324,8 @@ class Terminal implements Attachment {
     this.context = context;
     this.sessionId = sessionId;
     this.viewer = viewer;
+    this.window = context.windowOf(sessionId);
+    this.window.join();
     this.size = {
       cols: isDimension(size.cols) ? size.cols : DEFAULT_SIZE.cols,
       rows: isDimension(size.rows) ? size.rows : DEFAULT_SIZE.rows,
@@ -275,24 +392,12 @@ class Terminal implements Attachment {
     if (this.phase === "attached") {
       this.ignoringExitedPty((client) => client.resize(cols, rows));
     }
-    if (this.context.holders.get(this.sessionId) === this) {
-      this.sizeReached = false;
-      this.context.sizeWindow(this.sessionId);
-    }
+    this.window.resized(this);
   }
 
   claim(): void {
     // Even while looking up the Session, so that claims are ordered as they were made.
-    if (this.phase === "looking-up" || this.phase === "attached") this.takeWindow();
-  }
-
-  /** Becomes the Session's holder, and sizes its window to this terminal. */
-  private takeWindow(): void {
-    const { holders, sizeWindow } = this.context;
-    if (holders.get(this.sessionId) === this) return;
-    holders.set(this.sessionId, this);
-    this.sizeReached = false;
-    sizeWindow(this.sessionId);
+    if (this.phase === "looking-up" || this.phase === "attached") this.window.claim(this);
   }
 
   detach(): void {
@@ -333,6 +438,7 @@ class Terminal implements Attachment {
     if (this.phase === "gone") return;
     this.phase = "gone";
     this.pendingInput = [];
+    this.window.leave(this);
     this.context.forget(this);
     this.markGone();
   }
@@ -356,44 +462,16 @@ class Terminal implements Attachment {
   }
 
   /**
-   * Typing claims the window. The window is resized on that claim, not before this key, and
-   * the shell's terminal follows the window only some time later. So when a terminal that
-   * doesn't hold the window starts typing, its first character goes in alone and the rest
-   * waits until the shell sees that terminal's size, or half a second has gone by. The same
-   * holds for a holder whose window was sized for it a moment ago and not yet reached the
-   * shell, such as one that claimed as it attached or resized.
+   * The owner's typing, held back by the window (ADR-0011) until the shell has this terminal's
+   * size. Only the order of the input is the terminal's: the window sees one write at a time.
    */
-  private async writeHeldBackUntilSized(data: string): Promise<void> {
-    const { holders, tmux } = this.context;
-    if (holders.get(this.sessionId) === this && this.sizeReached) {
-      return this.write(data);
-    }
-    if (this.phase !== "attached") return;
-    this.takeWindow();
-    // Against this terminal's size now, not when the key arrived: a resize during the wait
-    // changes the size the shell will get.
-    const isThisSize = (a: Size) =>
-      a.cols === this.size.cols && a.rows === this.size.rows;
-    try {
-      if (isThisSize(await tmux.shellSize(this.sessionId))) {
-        this.sizeReached = true;
-        return this.write(data);
-      }
-      // An escape sequence must not be cut, so it goes in whole.
-      const head = data.startsWith("\x1b")
-        ? data
-        : String.fromCodePoint(data.codePointAt(0) ?? 0);
-      this.write(head);
-      for (let i = 0; i < 50 && this.phase === "attached"; i++) {
-        await new Promise((resolve) => setTimeout(resolve, 10));
-        if (isThisSize(await tmux.shellSize(this.sessionId))) break;
-      }
-      this.sizeReached = true;
-      if (data.length > head.length) this.write(data.slice(head.length));
-    } catch {
-      // The Session went away while we were waiting; the tmux client's exit reports that.
-      this.write(data);
-    }
+  private writeHeldBackUntilSized(data: string): Promise<void> {
+    return this.window.holdTypingBack(
+      this,
+      data,
+      (part) => this.write(part),
+      () => this.phase === "attached",
+    );
   }
 }
 
