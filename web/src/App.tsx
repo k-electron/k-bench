@@ -7,13 +7,11 @@ import { TypingKeys } from "@/components/TypingKeys";
 import { SidebarInset, SidebarProvider, useSidebar } from "@/components/ui/sidebar";
 import { WorkspaceView } from "@/components/WorkspaceView";
 import { cn } from "@/lib/utils";
-import { usePhoneView } from "./phoneView";
-import { useTranscript } from "./transcriptView";
+import { usePanes } from "./panes";
 import { ActionsProvider, useAppState } from "./useAppState";
 import { useIsPhone } from "./useIsPhone";
 import { useKeyboardUp } from "./useKeyboardUp";
 import { useSidebarCollapsed } from "./useSidebarCollapsed";
-import { useWorkspaceView } from "./workspaceView";
 
 /**
  * The app, inside shadcn's `SidebarProvider`, which holds whether the sidebar is collapsed
@@ -43,40 +41,33 @@ function Shell() {
   // With the on-screen keyboard up the app fits the space above it, minus the header and
   // the Extra keys row, which a compact overlay on the terminal replaces.
   const keyboardUp = useKeyboardUp(phone);
-  // Both run whatever the size, so resizing the window keeps each one's state.
-  const view = useWorkspaceView(state, actions);
-  const phoneView = usePhoneView(state, view);
+  const panes = usePanes(state, actions, phone);
   const { setOpenMobile } = useSidebar();
   const closeDrawer = () => setOpenMobile(false);
+  const phoneSession = panes.phone.session;
 
-  /** Shows a new Other Session, once it is in state. */
+  /** Shows a new Session, once it is in state. */
   const openCreated = (workspaceId: string, id: string | undefined) => {
     if (id === undefined) return;
-    if (phone) phoneView.show(workspaceId, id);
-    else view.openOtherSession(workspaceId, id);
+    panes.show(workspaceId, id);
     closeDrawer();
   };
-  const phoneSession = phoneView.session;
-  const phoneSessionId = phoneSession?.id;
-  // Showing another Session, or leaving the Phone layout, closes its Transcript.
-  const transcript = useTranscript("phone", phone ? phoneSessionId : undefined);
 
   return (
     <ActionsProvider value={actions}>
       <Sidebar
         state={state}
-        shown={phone ? new Set(phoneSessionId ? [phoneSessionId] : []) : view.shown}
+        shown={panes.shown}
         onOpenSession={(workspaceId, session) => {
-          if (phone) phoneView.show(workspaceId, session.id);
-          else view.chooseSession(workspaceId, session);
+          panes.show(workspaceId, session.id);
           closeDrawer();
         }}
         onOpenWorkspace={(workspaceId) => {
-          view.open(workspaceId);
+          panes.open(workspaceId);
           closeDrawer();
         }}
         // The drawer stays open, as after any create, so the owner sees why.
-        onCreateWorkspace={(input) => actions.createWorkspace(input, view.open)}
+        onCreateWorkspace={(input) => actions.createWorkspace(input, panes.open)}
         onCreateSession={async (workspaceId) => {
           openCreated(workspaceId, await actions.createSession(workspaceId));
         }}
@@ -101,12 +92,12 @@ function Shell() {
           >
             {phone ? (
               <>
-                <PhoneMenuButton view={phoneView} onOpen={() => setOpenMobile(true)} />
-                <PhoneTitle view={phoneView} />
+                <PhoneMenuButton panes={panes} onOpen={() => setOpenMobile(true)} />
+                <PhoneTitle panes={panes} />
               </>
             ) : (
-              view.workspace && (
-                <DesktopTitle workspace={view.workspace} session={view.focusedSession} />
+              panes.workspace && (
+                <DesktopTitle workspace={panes.workspace} session={panes.topBarSession} />
               )
             )}
           </header>
@@ -114,18 +105,14 @@ function Shell() {
         <div className="relative flex min-h-0 flex-1 flex-col">
           {state &&
             (phone ? (
-              <PhoneView
-                view={phoneView}
-                workspaces={state.workspaces}
-                transcript={transcript}
-              />
+              <PhoneView panes={panes} workspaces={state.workspaces} />
             ) : (
-              <WorkspaceView view={view} workspaces={state.workspaces} />
+              <WorkspaceView panes={panes} workspaces={state.workspaces} />
             ))}
-          {keyboardUp && phoneSessionId && <TypingKeys />}
+          {keyboardUp && phoneSession && <TypingKeys />}
         </div>
         {phone && !keyboardUp && phoneSession && (
-          <ExtraKeys session={phoneSession} transcriptOpen={transcript.open} />
+          <ExtraKeys session={phoneSession} transcript={panes.phone.transcript} />
         )}
       </SidebarInset>
     </ActionsProvider>
