@@ -60,15 +60,21 @@ export interface TerminalConnectionOptions {
   retryFirstMs?: number;
   /** The longest retry delay. Defaults to 5000. */
   retryMaxMs?: number;
+  /** Starts paused: no socket opens until `resume()`. Defaults to false. */
+  paused?: boolean;
 }
 
-/** What a connection reports. Output arrives as the bytes the Session's terminal shows. */
+/** What a connection reports. */
 export interface TerminalListener {
-  output(bytes: Uint8Array): void;
   /**
-   * True when the connection dropped and is retrying; false once it is back. tmux redraws
-   * the whole screen on every attach, so a view replaces its screen with the output that
-   * follows.
+   * Output arrives as the bytes the Session's terminal shows. `replacesScreen` is true for
+   * the first output of every attach (the first, each reconnect, each resume): tmux redraws
+   * the whole screen on every attach, so a view replaces the screen it drew earlier with
+   * the output that follows.
+   */
+  output(bytes: Uint8Array, replacesScreen: boolean): void;
+  /**
+   * True when the connection dropped and is retrying; false once it is back, or paused.
    */
   reconnecting(on: boolean): void;
   /** The Session was deleted or its shell exited: the connection will not retry. */
@@ -84,11 +90,25 @@ export interface TerminalConnection {
   /**
    * Sends what the terminal typed or answered. `automatic` marks input the terminal sent by
    * itself rather than for the owner. Kept until the socket opens if it is still opening;
-   * dropped while a retry waits.
+   * dropped while a retry waits and while paused.
    */
   input(data: string, automatic?: boolean): void;
-  /** The terminal changed size. Reconnects open at the newest size. */
+  /** The terminal changed size. Reconnects and resumes open at the newest size. Remembered while paused. */
   resize(cols: number, rows: number): void;
+  /**
+   * Lets go of the Session for now: the socket closes and there is none at all until
+   * `resume()`. No retries, no reconnecting when the page wakes or the browser comes back
+   * online, no claim when the page becomes visible, and input is dropped. It is a socket
+   * close, never a "not viewing" message, so the Session isn't viewed and its Bell can be
+   * raised. Does nothing if already paused.
+   */
+  pause(): void;
+  /**
+   * Attaches again after `pause()`, with a fresh socket at the latest size, which claims the
+   * Session's window only if the page is visible now. Viewing the Session clears its Bell.
+   * Does nothing if not paused, or after the Session ended or the connection closed.
+   */
+  resume(): void;
   /** Calls the listener's handlers for what happens from now on. Returns how to stop. */
   subscribe(listener: Partial<TerminalListener>): () => void;
   /** Disconnects for good and stops reconnecting. */
@@ -96,7 +116,8 @@ export interface TerminalConnection {
 }
 
 /**
- * Opens the terminal and keeps it connected. When the socket drops it reconnects by itself
+ * Opens the terminal and keeps it connected for as long as its Session is shown, pausing and
+ * resuming on request. When the socket drops it reconnects by itself
  * with backoff, reporting `reconnecting` meanwhile, and retries at once when `wake` fires
  * unless a socket is already opening. It claims the Session's window only for a visible page
  * (see `visibility`). A close with `CLOSE_SESSION_ENDED` reports `ended` and
@@ -113,6 +134,7 @@ export function createTerminalConnection(
     retryFirstMs = DEFAULT_RETRY_FIRST_MS,
     retryMaxMs = DEFAULT_RETRY_MAX_MS,
   } = options;
+  let paused = options.paused ?? false;
   const listeners = new Set<Partial<TerminalListener>>();
   let size = options.size;
   let socket: TerminalSocket | undefined;
@@ -139,6 +161,8 @@ export function createTerminalConnection(
 
   const connect = () => {
     clearTimeout(retry);
+    // The first output of this socket replaces whatever an earlier one drew.
+    let first = true;
     const ws = openSocket(terminalPath(sessionId, size, pageIsVisible()));
     socket = ws;
     ws.binaryType = "arraybuffer";
@@ -155,7 +179,9 @@ export function createTerminalConnection(
     ws.onmessage = (event) => {
       if (!(event.data instanceof ArrayBuffer)) return;
       const bytes = new Uint8Array(event.data);
-      for (const listener of [...listeners]) listener.output?.(bytes);
+      const replacesScreen = first;
+      first = false;
+      for (const listener of [...listeners]) listener.output?.(bytes, replacesScreen);
     };
     ws.onclose = (event) => {
       if (closed || socket !== ws) return;
@@ -176,15 +202,15 @@ export function createTerminalConnection(
   const stopWaking = wake?.(() => {
     const waiting =
       socket && socket.readyState !== OPEN && socket.readyState !== CONNECTING;
-    if (waiting && !closed && !ended && attempts > 0) connect();
+    if (waiting && !closed && !ended && !paused && attempts > 0) connect();
   });
 
   // A page the owner turns back to takes the window, even when its connection never dropped.
   const stopWatchingVisibility = visibility?.onVisible(() => {
-    if (!closed && !ended) send({ type: "claim" });
+    if (!closed && !ended && !paused) send({ type: "claim" });
   });
 
-  connect();
+  if (!paused) connect();
 
   return {
     input(data, automatic) {
@@ -193,6 +219,22 @@ export function createTerminalConnection(
     resize(cols, rows) {
       size = { cols, rows };
       send({ type: "resize", cols, rows });
+    },
+    pause() {
+      if (paused || closed) return;
+      paused = true;
+      clearTimeout(retry);
+      attempts = 0;
+      queued.length = 0;
+      const ws = socket;
+      socket = undefined;
+      ws?.close();
+      setReconnecting(false);
+    },
+    resume() {
+      if (!paused || closed || ended) return;
+      paused = false;
+      connect();
     },
     subscribe(listener) {
       listeners.add(listener);

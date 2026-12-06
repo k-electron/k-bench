@@ -1,6 +1,6 @@
 import { FitAddon } from "@xterm/addon-fit";
 import { UnicodeGraphemesAddon } from "@xterm/addon-unicode-graphemes";
-import { type IDisposable, type IEvent, Terminal } from "@xterm/xterm";
+import { Terminal } from "@xterm/xterm";
 import { useEffect, useRef, useState } from "react";
 import type { SessionKind } from "../../../src/shared/state-protocol.ts";
 import { clicksOpenLinks, plainTextLinks, tapOpensLink } from "../links";
@@ -22,6 +22,7 @@ import {
 import { touchScrolls } from "../touchScroll";
 import { useIsPhone } from "../useIsPhone";
 import { wheelReports } from "../wheelReports";
+import { onTerminalInput } from "../xtermInput";
 
 /** The terminal WebSocket URL for a path from `terminalPath`. */
 function terminalUrl(path: string): string {
@@ -59,42 +60,6 @@ const documentVisibility: PageVisibility = {
 };
 
 /**
- * Calls `listener` with everything the terminal sends, and whether it sent it by itself
- * (answers to tmux's queries) rather than for the owner's key, paste, click or extra key.
- * xterm.js knows which, but says so only internally: its core fires `onUserInput` just
- * before `onData` for the owner's input. Should an xterm.js upgrade move that, everything
- * counts as the owner's (and the phone test of an armed Ctrl through a reconnect fails).
- */
-function onTerminalInput(
-  terminal: Terminal,
-  listener: (data: string, automatic: boolean) => void,
-): IDisposable {
-  const internals = terminal as unknown as {
-    _core?: { coreService?: { onUserInput?: IEvent<void> } };
-  };
-  const onUserInput = internals._core?.coreService?.onUserInput;
-  if (!onUserInput) {
-    console.warn("xterm.js no longer reports user input; treating all input as typed");
-    return terminal.onData((data) => listener(data, false));
-  }
-  let fromOwner = false;
-  const owner = onUserInput(() => {
-    fromOwner = true;
-  });
-  const sent = terminal.onData((data) => {
-    const automatic = !fromOwner;
-    fromOwner = false;
-    listener(data, automatic);
-  });
-  return {
-    dispose: () => {
-      owner.dispose();
-      sent.dispose();
-    },
-  };
-}
-
-/**
  * A soft reset (DECSTR), then the start of a synchronized update (DEC mode 2026): what goes
  * before tmux's redraw when it replaces a screen an earlier attach drew. Not a full reset
  * (RIS): that swaps xterm.js's screen buffer, and a swap empties the drawn screen at once,
@@ -113,9 +78,8 @@ const RESET_AND_HOLD_FRAMES = new TextEncoder().encode("\x1b[!p\x1b[?2026h");
  * a second.
  *
  * The swap relies on xterm.js still being on the alternate screen, where tmux put it, so that
- * tmux's switch to it on attach swaps nothing. A Transcript's pause drops the connection
- * before tmux can leave it; a dropped connection may not have, and then may draw one empty
- * frame.
+ * tmux's switch to it on attach swaps nothing. A pause closes the socket before tmux can
+ * leave it; a dropped connection may not have, and then may draw one empty frame.
  */
 function replacingScreen(bytes: Uint8Array): Uint8Array {
   const joined = new Uint8Array(RESET_AND_HOLD_FRAMES.length + bytes.length);
@@ -188,10 +152,11 @@ function shiftEnterStartsNewLine(element: HTMLElement, newLine: () => void): () 
 }
 
 /**
- * xterm.js attached to one Session through a `TerminalConnection`, which owns the WebSocket
- * and reconnects by itself with backoff. This fits the terminal to its container, plugs its
- * input and size into the connection, writes the output, and shows "reconnecting…". While
- * paused it has no connection, and xterm.js keeps its screen until the next one redraws it.
+ * The adapter between xterm.js and one Session's `TerminalConnection`, which owns the
+ * WebSocket, reconnecting, pausing and the Session's window. This fits the terminal to its
+ * container, plugs its input and size into the connection, writes the output (prefixing
+ * output that replaces the screen), and shows "reconnecting…". While paused xterm.js keeps
+ * its screen until the next attach redraws it.
  */
 export function TerminalView({
   sessionId,
@@ -233,10 +198,8 @@ export function TerminalView({
   const chosen = useSmartTypingChoice(sessionId);
   const smartTyping = offered && chosen;
   const typedLine = useRef<MirroredField>(null);
-  const pausedRef = useRef(paused);
-  pausedRef.current = paused;
-  // Lets go of the Session, or attaches again, for the terminal open now.
-  const connectionRef = useRef<{ pause(): void; resume(): void }>(null);
+  // The connection for the terminal open now.
+  const [connection, setConnection] = useState<TerminalConnection | null>(null);
 
   useEffect(() => {
     if (focused && takesFocus) terminalRef.current?.focus();
@@ -309,61 +272,41 @@ export function TerminalView({
         (point) => phoneRef.current && tapOpensLink(terminal, point),
       );
 
-      let connection: TerminalConnection | undefined;
-      let subscription: (() => void) | undefined;
-      // `redraw`: the screen still shows what an earlier connection drew, which tmux's
-      // redraw on attach replaces once it arrives.
-      const connect = (redraw: boolean) => {
-        if (connection) return;
-        let stale = redraw;
-        connection = createTerminalConnection({
-          sessionId,
-          size: { cols: terminal.cols, rows: terminal.rows },
-          openSocket: (path) => new WebSocket(terminalUrl(path)),
-          wake: retryWhenAwake,
-          visibility: documentVisibility,
-        });
-        subscription = connection.subscribe({
-          output: (bytes) => {
-            terminal.write(stale ? replacingScreen(bytes) : bytes);
-            stale = false;
-          },
-          reconnecting: (on) => {
-            setReconnecting(on);
-            typedLine.current?.clear(); // a fresh line for the keyboard
-            if (!on) stale = true; // tmux is about to redraw the whole screen
-          },
-        });
-      };
-      const disconnect = () => {
-        subscription?.();
-        connection?.close();
-        connection = undefined;
-        subscription = undefined;
-        setReconnecting(false);
-        typedLine.current?.clear();
-      };
-      connectionRef.current = { pause: disconnect, resume: () => connect(true) };
-      if (!pausedRef.current) connect(false);
-
+      // Starts paused: the effect below attaches it unless a Transcript covers the terminal.
+      const connection = createTerminalConnection({
+        sessionId,
+        size: { cols: terminal.cols, rows: terminal.rows },
+        openSocket: (path) => new WebSocket(terminalUrl(path)),
+        wake: retryWhenAwake,
+        visibility: documentVisibility,
+        paused: true,
+      });
+      const subscription = connection.subscribe({
+        output: (bytes, replacesScreen) =>
+          terminal.write(replacesScreen ? replacingScreen(bytes) : bytes),
+        reconnecting: (on) => {
+          setReconnecting(on);
+          typedLine.current?.clear(); // a fresh line for the keyboard
+        },
+      });
       // An armed Ctrl is for the owner's next key, so the terminal's own answers pass it by.
-      // While paused nothing reaches the Session.
       const input = onTerminalInput(terminal, (data, automatic) =>
-        connection?.input(automatic ? data : applyArmedCtrl(data), automatic),
+        connection.input(automatic ? data : applyArmedCtrl(data), automatic),
       );
       const resized = terminal.onResize(({ cols, rows }) =>
-        connection?.resize(cols, rows),
+        connection.resize(cols, rows),
       );
       const observer = new ResizeObserver(() => fit.fit());
       observer.observe(element);
       terminalRef.current = terminal;
       setTerminal(terminal);
+      setConnection(connection);
       if (takeFocusRef.current) terminal.focus();
 
       return () => {
         terminalRef.current = null;
-        connectionRef.current = null;
         setTerminal(null);
+        setConnection(null);
         observer.disconnect();
         input.dispose();
         resized.dispose();
@@ -374,17 +317,21 @@ export function TerminalView({
         stopShiftEnter();
         stopTouchScroll();
         reports.dispose();
-        disconnect();
+        subscription();
+        connection.close();
+        setReconnecting(false);
         terminal.dispose();
       };
     }
   }, [sessionId]);
 
   useEffect(() => {
-    if (!terminal) return;
-    if (paused) connectionRef.current?.pause();
-    else connectionRef.current?.resume();
-  }, [terminal, paused]);
+    if (!connection) return;
+    if (paused) {
+      connection.pause();
+      typedLine.current?.clear(); // a fresh line for the keyboard
+    } else connection.resume();
+  }, [connection, paused]);
 
   // Smart typing takes over the terminal's hidden field; a new terminal (the Session
   // changed) starts with a fresh one.
