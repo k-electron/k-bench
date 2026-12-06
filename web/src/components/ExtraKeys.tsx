@@ -9,13 +9,13 @@ import {
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import type { SessionState } from "../../../src/shared/state-protocol.ts";
+import type { PaneTranscript } from "../panes";
 import {
   setSmartTyping,
   useSmartTypingChoice,
   useSmartTypingOffered,
 } from "../smartTyping";
 import { KEYS, sendKey, toggleCtrl, useCtrlArmed } from "../terminalInput";
-import { toggleTranscript } from "../transcriptView";
 import { Button } from "./ui/button";
 import { ButtonGroup } from "./ui/button-group";
 import { Toggle } from "./ui/toggle";
@@ -64,14 +64,15 @@ function Key({
  */
 export function ExtraKeys({
   session,
-  transcriptOpen,
+  transcript,
 }: {
   /** The Session on screen. */
   session: SessionState;
-  /** Whether its Transcript covers the terminal. */
-  transcriptOpen: boolean;
+  /** Its Transcript, which covers the terminal while it is open. */
+  transcript: PaneTranscript;
 }) {
   const sessionId = session.id;
+  const transcriptOpen = transcript.open;
   const ctrl = useCtrlArmed();
   const smartTypingOffered = useSmartTypingOffered();
   const smartTyping = useSmartTypingChoice(sessionId);
@@ -122,7 +123,7 @@ export function ExtraKeys({
           aria-label="Transcript"
           pressed={transcriptOpen}
           className={TOGGLE}
-          onPressedChange={() => toggleTranscript("phone", sessionId)}
+          onPressedChange={transcript.toggle}
         >
           <ScrollTextIcon />
         </Toggle>

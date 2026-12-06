@@ -14,12 +14,7 @@ import {
 import { cn } from "@/lib/utils";
 import { sessionsByRole } from "../../../src/shared/session-roles.ts";
 import type { SessionState, WorkspaceState } from "../../../src/shared/state-protocol.ts";
-import type { PhoneView as View } from "../phoneView";
-import {
-  closeTranscript,
-  finishTranscriptClose,
-  type SlotTranscript,
-} from "../transcriptView";
+import type { Panes } from "../panes";
 import type { HintMarker } from "../workspaces";
 import { SessionIcon } from "./SessionIcon";
 import { SessionMarker } from "./SessionMarker";
@@ -27,7 +22,7 @@ import { MARKER_SAYS, StatusDot } from "./StatusDot";
 import { GIVES_WAY_FIRST, TopBarContextUsed } from "./TopBarContextUsed";
 import { Transcript } from "./Transcript";
 import { WorkspaceTile } from "./WorkspaceTile";
-import { SessionBody } from "./WorkspaceView";
+import { PaneBody } from "./WorkspaceView";
 
 /**
  * A dot hinting at other Sessions' marker, labelled "<who> <what the marker says>" for screen
@@ -57,16 +52,16 @@ function HintDot({
  * The phone's Menu button, which opens the drawer, with a dot for Waiting or a Bell in another
  * Workspace, as a folded Workspace's tile shows.
  */
-export function PhoneMenuButton({ view, onOpen }: { view: View; onOpen: () => void }) {
+export function PhoneMenuButton({ panes, onOpen }: { panes: Panes; onOpen: () => void }) {
   return (
     // The dot sits beside the button rather than in it, so its label stays its own.
     <span className="relative ml-2 inline-flex">
       <Button variant="ghost" size="sm" aria-label="Menu" onClick={onOpen}>
         <MenuIcon />
       </Button>
-      {view.hintElsewhere && (
+      {panes.hintElsewhere && (
         <HintDot
-          marker={view.hintElsewhere}
+          marker={panes.hintElsewhere}
           who="A session in another workspace"
           className="pointer-events-none absolute top-1 right-1.5 ring-2 ring-background"
         />
@@ -87,9 +82,10 @@ export function PhoneMenuButton({ view, onOpen }: { view: View; onOpen: () => vo
  * The breadcrumb is hand-built from spans styled like shadcn's `Breadcrumb`: that one is a
  * `nav` of list items with a `role="link"` page, none of which may sit inside a button.
  */
-export function PhoneTitle({ view }: { view: View }) {
+export function PhoneTitle({ panes }: { panes: Panes }) {
   const [sheetOpen, setSheetOpen] = useState(false);
-  const { workspace, session } = view;
+  const { workspace } = panes;
+  const session = panes.phone.session;
   if (!workspace) return null;
   return (
     <Sheet open={sheetOpen} onOpenChange={setSheetOpen}>
@@ -103,14 +99,14 @@ export function PhoneTitle({ view }: { view: View }) {
               GIVES_WAY_FIRST,
             )}
           >
-            <span className={cn("relative flex min-w-0", view.bellHere && "pr-2")}>
+            <span className={cn("relative flex min-w-0", panes.bellHere && "pr-2")}>
               <span
                 className="min-w-0 truncate text-muted-foreground"
                 title={workspace.folder}
               >
                 {workspace.name}
               </span>
-              {view.bellHere && (
+              {panes.bellHere && (
                 <HintDot
                   marker="bell"
                   who="Another session here"
@@ -160,7 +156,7 @@ export function PhoneTitle({ view }: { view: View }) {
           </SheetDescription>
         </SheetHeader>
         <SessionsList
-          view={view}
+          panes={panes}
           workspace={workspace}
           onClose={() => setSheetOpen(false)}
         />
@@ -175,11 +171,11 @@ export function PhoneTitle({ view }: { view: View }) {
  * actions.
  */
 function SessionsList({
-  view,
+  panes,
   workspace,
   onClose,
 }: {
-  view: View;
+  panes: Panes;
   workspace: WorkspaceState;
   onClose: () => void;
 }) {
@@ -188,9 +184,9 @@ function SessionsList({
     <SheetRow
       key={session.id}
       session={session}
-      current={session.id === view.session?.id}
+      current={session.id === panes.phone.session?.id}
       onChoose={() => {
-        view.show(workspace.id, session.id);
+        panes.show(workspace.id, session.id);
         onClose();
       }}
     />
@@ -260,17 +256,15 @@ function SheetRow({
  * from the Extra keys, covers the terminal, which then lets go of the Session too.
  */
 export function PhoneView({
-  view,
+  panes,
   workspaces,
-  transcript,
 }: {
-  view: View;
+  panes: Panes;
   /** Every Workspace, for the folder picker of a Missing one's Change folder. */
   workspaces: WorkspaceState[];
-  /** Whether the Session's Transcript is open, and whether it is drawn: open, or closing. */
-  transcript: SlotTranscript;
 }) {
-  const { workspace, session } = view;
+  const { workspace, phone } = panes;
+  const { session, transcript } = phone;
   if (!workspace) {
     return (
       <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">
@@ -280,26 +274,14 @@ export function PhoneView({
   }
   return (
     <div className="relative min-h-0 flex-1">
-      {session && (
-        <SessionBody
-          session={session}
-          workspace={workspace}
-          workspaces={workspaces}
-          // The Extra keys type into it, but the on-screen keyboard waits for a tap, so
-          // closing its Transcript leaves the keyboard down.
-          focused={!transcript.open}
-          takesFocus={false}
-          paused={transcript.open}
-          starting={view.starting}
-        />
-      )}
+      <PaneBody pane={phone} workspace={workspace} workspaces={workspaces} />
       {session && transcript.drawn && (
         <Transcript
           session={session}
           timesOpened={transcript.timesOpened}
           closing={!transcript.open}
-          onClose={() => closeTranscript("phone")}
-          onClosed={() => finishTranscriptClose("phone")}
+          onClose={transcript.close}
+          onClosed={transcript.finishClose}
         />
       )}
     </div>

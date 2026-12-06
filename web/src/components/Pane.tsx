@@ -2,58 +2,40 @@ import { RotateCcwIcon } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { useActions } from "@/useAppState";
 import type { SessionState } from "../../../src/shared/state-protocol.ts";
+import type { PaneView } from "../panes";
 import { preloadReadingWhenIdle } from "../preloadReading";
 import { TERMINAL_BACKGROUND } from "../terminalLook";
 import { TerminalView } from "./TerminalView";
 import { Button } from "./ui/button";
 
-interface PaneProps {
-  session: SessionState;
-  /** Whether its terminal should have the keyboard. */
-  focused: boolean;
-  /** Passed to `TerminalView`. */
-  takesFocus?: boolean;
-  /** Passed to `TerminalView`. */
-  paused?: boolean;
-  /**
-   * It is being started: while Stopped it shows nothing, not Restart, so its terminal
-   * appears as soon as it runs.
-   */
-  starting?: boolean;
-}
-
 /**
- * A Session's terminal, filling one slot in the main view. A Stopped Session shows
- * Restart in its place.
+ * A Session's terminal, filling one slot in the main view. A Stopped Session shows Restart in
+ * its place, or nothing while it is being started, so its terminal appears as soon as it runs.
  */
-export function Pane({
-  session,
-  focused,
-  takesFocus,
-  paused,
-  starting = false,
-}: PaneProps) {
-  const showsClaudeTerminal = session.kind === "claude" && session.status === "running";
+export function Pane({ pane }: { pane: PaneView }) {
+  const { session, shows } = pane;
+  const showsClaudeTerminal = session?.kind === "claude" && shows === "terminal";
   useEffect(() => {
     if (showsClaudeTerminal) preloadReadingWhenIdle();
   }, [showsClaudeTerminal]);
 
+  if (!session) return null;
   return (
     <section
       aria-label={`Terminal ${session.name}`}
       className="h-full min-h-0 p-2"
       style={{ backgroundColor: TERMINAL_BACKGROUND }}
     >
-      {session.status === "running" ? (
+      {shows === "terminal" ? (
         <TerminalView
           sessionId={session.id}
           kind={session.kind}
-          focused={focused}
-          takesFocus={takesFocus}
-          paused={paused}
+          focused={pane.keyboard}
+          takesFocus={pane.takesFocus}
+          paused={pane.paused}
         />
       ) : (
-        !starting && <RestartNotice session={session} />
+        shows === "restart" && <RestartNotice session={session} />
       )}
     </section>
   );
