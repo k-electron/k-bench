@@ -202,12 +202,12 @@ export function createTerminalConnection(
   const stopWaking = wake?.(() => {
     const waiting =
       socket && socket.readyState !== OPEN && socket.readyState !== CONNECTING;
-    if (waiting && !closed && !ended && !paused && attempts > 0) connect();
+    if (waiting && !closed && !ended && attempts > 0) connect();
   });
 
   // A page the owner turns back to takes the window, even when its connection never dropped.
   const stopWatchingVisibility = visibility?.onVisible(() => {
-    if (!closed && !ended && !paused) send({ type: "claim" });
+    if (!closed && !ended) send({ type: "claim" });
   });
 
   if (!paused) connect();

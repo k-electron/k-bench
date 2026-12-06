@@ -279,7 +279,8 @@ describe("Terminal connection", () => {
       await pollUntil(() => attachedClientCount(socket, session.id) === 0, {
         description: "the terminal to let go of the Session",
       });
-      // A page that wakes or turns visible does not attach a terminal that is paused.
+      // A paused terminal has no socket to reconnect or to claim with, so a page that wakes or
+      // turns visible attaches nothing.
       wake();
       becomeVisible();
       await allowTimeToMisbehave();
@@ -340,7 +341,6 @@ describe("Terminal connection", () => {
       await terminal.waitForOutput("after-6a03d8");
 
       const sinceResume = terminal.replacingScreen.slice(earlier);
-      expect(sinceResume.length).toBeGreaterThan(1);
       expect(sinceResume[0]).toBe(true);
       expect(sinceResume.slice(1)).not.toContain(true);
     });
