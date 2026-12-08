@@ -20,6 +20,22 @@ async function bootSession() {
   return { instance, server, session };
 }
 
+/** A socket the test drives by hand, calling its handlers when it wants them heard. */
+function socketOwnedByTest(
+  readyState: number,
+  send: TerminalSocket["send"] = () => {},
+): TerminalSocket {
+  return {
+    binaryType: "",
+    readyState,
+    onopen: null,
+    onmessage: null,
+    onclose: null,
+    send,
+    close: () => {},
+  };
+}
+
 describe("Terminal connection", () => {
   it("delivers input sent the moment it is opened, before the socket is open, to the shell", async () => {
     const { instance, session } = await bootSession();
@@ -199,17 +215,9 @@ describe("Terminal connection", () => {
     it("does not claim, once its socket opens, for a page that was hidden again meanwhile", async () => {
       // A socket the test opens by hand, to hold the connection while it is still opening.
       const sent: string[] = [];
-      const socket: TerminalSocket = {
-        binaryType: "",
-        readyState: 0,
-        onopen: null,
-        onmessage: null,
-        onclose: null,
-        send: (data) => {
-          sent.push(data);
-        },
-        close: () => {},
-      };
+      const socket = socketOwnedByTest(0, (data) => {
+        sent.push(data);
+      });
       const page = pageOwnedByTest(false);
       const connection = createTerminalConnection({
         sessionId: "any-session",
@@ -335,15 +343,7 @@ describe("Terminal connection", () => {
         sessionId: "any-session",
         size: { cols: 50, rows: 20 },
         openSocket: () => {
-          const socket: TerminalSocket = {
-            binaryType: "",
-            readyState: 1,
-            onopen: null,
-            onmessage: null,
-            onclose: null,
-            send: () => {},
-            close: () => {},
-          };
+          const socket = socketOwnedByTest(1);
           sockets.push(socket);
           return socket;
         },
@@ -354,8 +354,8 @@ describe("Terminal connection", () => {
           heard.push([new TextDecoder().decode(bytes), replacesScreen]);
         },
       });
-      const deliver = (socket: number, text: string) =>
-        sockets[socket]?.onmessage?.({ data: new TextEncoder().encode(text).buffer });
+      const deliver = (nth: number, text: string) =>
+        sockets[nth]?.onmessage?.({ data: new TextEncoder().encode(text).buffer });
 
       connection.pause();
       deliver(0, "late while paused");
