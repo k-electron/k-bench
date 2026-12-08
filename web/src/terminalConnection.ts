@@ -177,7 +177,8 @@ export function createTerminalConnection(
       }
     };
     ws.onmessage = (event) => {
-      if (!(event.data instanceof ArrayBuffer)) return;
+      // A socket let go of can still deliver: the `ws` package does while it is closing.
+      if (socket !== ws || !(event.data instanceof ArrayBuffer)) return;
       const bytes = new Uint8Array(event.data);
       const replacesScreen = first;
       first = false;

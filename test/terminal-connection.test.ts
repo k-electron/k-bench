@@ -20,6 +20,22 @@ async function bootSession() {
   return { instance, server, session };
 }
 
+/** A socket the test drives by hand, calling its handlers when it wants them heard. */
+function socketOwnedByTest(
+  readyState: number,
+  send: TerminalSocket["send"] = () => {},
+): TerminalSocket {
+  return {
+    binaryType: "",
+    readyState,
+    onopen: null,
+    onmessage: null,
+    onclose: null,
+    send,
+    close: () => {},
+  };
+}
+
 describe("Terminal connection", () => {
   it("delivers input sent the moment it is opened, before the socket is open, to the shell", async () => {
     const { instance, session } = await bootSession();
@@ -199,17 +215,9 @@ describe("Terminal connection", () => {
     it("does not claim, once its socket opens, for a page that was hidden again meanwhile", async () => {
       // A socket the test opens by hand, to hold the connection while it is still opening.
       const sent: string[] = [];
-      const socket: TerminalSocket = {
-        binaryType: "",
-        readyState: 0,
-        onopen: null,
-        onmessage: null,
-        onclose: null,
-        send: (data) => {
-          sent.push(data);
-        },
-        close: () => {},
-      };
+      const socket = socketOwnedByTest(0, (data) => {
+        sent.push(data);
+      });
       const page = pageOwnedByTest(false);
       const connection = createTerminalConnection({
         sessionId: "any-session",
@@ -326,6 +334,37 @@ describe("Terminal connection", () => {
       phone.connection.resume();
 
       await waitForSize(phone, socket, session.id, "60x25");
+    });
+
+    it("passes on no output from a socket it let go of", () => {
+      // Sockets the test delivers on by hand: unlike a browser's, they still do once closed.
+      const sockets: TerminalSocket[] = [];
+      const connection = createTerminalConnection({
+        sessionId: "any-session",
+        size: { cols: 50, rows: 20 },
+        openSocket: () => {
+          const socket = socketOwnedByTest(1);
+          sockets.push(socket);
+          return socket;
+        },
+      });
+      const heard: [string, boolean][] = [];
+      connection.subscribe({
+        output: (bytes, replacesScreen) => {
+          heard.push([new TextDecoder().decode(bytes), replacesScreen]);
+        },
+      });
+      const deliver = (nth: number, text: string) =>
+        sockets[nth]?.onmessage?.({ data: new TextEncoder().encode(text).buffer });
+
+      connection.pause();
+      deliver(0, "late while paused");
+      connection.resume();
+      deliver(0, "late after the resume");
+      deliver(1, "redraw");
+
+      expect(heard).toEqual([["redraw", true]]);
+      connection.close();
     });
 
     it("marks the first output after a resume, and only that, as replacing the screen", async () => {
