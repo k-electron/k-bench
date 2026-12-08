@@ -7,6 +7,7 @@ import { allowTimeToMisbehave } from "./harness/attachments.ts";
 import { createTestInstance } from "./harness/instance.ts";
 import { pollUntil } from "./harness/poll.ts";
 import { echoCommand } from "./harness/terminal.ts";
+import { attachedClientCount, typeIntoSession } from "./harness/tmux.ts";
 import { sizeSeen, waitForSize } from "./harness/window-size.ts";
 
 async function bootSession() {
@@ -245,6 +246,103 @@ describe("Terminal connection", () => {
 
       await waitForSize(phone, socket, session.id, "50x20");
       expect(phone.socketsOpened).toBe(1);
+    });
+  });
+
+  describe("pausing", () => {
+    it("lets go of the Session so a Bell rung meanwhile is raised, and resuming clears it", async () => {
+      const { instance, server, session } = await bootSession();
+      const socket = instance.config.tmuxSocket;
+      let wake: () => void = () => {};
+      let becomeVisible: () => void = () => {};
+      const terminal = instance.openTerminalConnection(session.id, {
+        wake: (retry) => {
+          wake = retry;
+          return () => {};
+        },
+        visibility: {
+          isVisible: () => true,
+          onVisible: (listener) => {
+            becomeVisible = listener;
+            return () => {};
+          },
+        },
+      });
+      terminal.run(echoCommand("viewing-2d8f10"));
+      await terminal.waitForOutput("viewing-2d8f10");
+      const bell = async () =>
+        (await server.state()).workspaces
+          .flatMap((workspace) => workspace.sessions)
+          .find((s) => s.id === session.id)?.bell;
+
+      terminal.connection.pause();
+      await pollUntil(() => attachedClientCount(socket, session.id) === 0, {
+        description: "the terminal to let go of the Session",
+      });
+      // A paused terminal has no socket to reconnect or to claim with, so a page that wakes or
+      // turns visible attaches nothing.
+      wake();
+      becomeVisible();
+      await allowTimeToMisbehave();
+      expect(attachedClientCount(socket, session.id)).toBe(0);
+      typeIntoSession(socket, session.id, "printf '\\a'");
+      await pollUntil(async () => (await bell()) === true, {
+        description: "the Bell to be raised while paused",
+      });
+
+      terminal.connection.resume();
+
+      await pollUntil(async () => (await bell()) === false, {
+        description: "the Bell to be cleared by resuming",
+      });
+    });
+
+    it("takes the Session's window, at the latest size, when it resumes on a visible page, and leaves it alone on a hidden one", async () => {
+      const { instance, session } = await bootSession();
+      const socket = instance.config.tmuxSocket;
+      let visible = true;
+      const phone = instance.openTerminalConnection(session.id, {
+        size: { cols: 50, rows: 20 },
+        visibility: { isVisible: () => visible, onVisible: () => () => {} },
+      });
+      await waitForSize(phone, socket, session.id, "50x20");
+      // Another Device takes the window, then goes away.
+      const laptop = instance.openTerminalConnection(session.id, {
+        size: { cols: 120, rows: 30 },
+      });
+      await waitForSize(phone, socket, session.id, "120x30");
+      laptop.connection.close();
+
+      visible = false;
+      phone.connection.pause();
+      phone.connection.resume();
+      await allowTimeToMisbehave();
+      expect(await sizeSeen(phone, socket, session.id)).toBe("120x30");
+
+      // Resized while paused: the next attach is at the new size.
+      visible = true;
+      phone.connection.pause();
+      phone.connection.resize(60, 25);
+      phone.connection.resume();
+
+      await waitForSize(phone, socket, session.id, "60x25");
+    });
+
+    it("marks the first output after a resume, and only that, as replacing the screen", async () => {
+      const { instance, session } = await bootSession();
+      const terminal = instance.openTerminalConnection(session.id);
+      terminal.run(echoCommand("before-9e41c7"));
+      await terminal.waitForOutput("before-9e41c7");
+      terminal.connection.pause();
+      const earlier = terminal.replacingScreen.length;
+
+      terminal.connection.resume();
+      terminal.run(echoCommand("after-6a03d8"));
+      await terminal.waitForOutput("after-6a03d8");
+
+      const sinceResume = terminal.replacingScreen.slice(earlier);
+      expect(sinceResume[0]).toBe(true);
+      expect(sinceResume.slice(1)).not.toContain(true);
     });
   });
 });

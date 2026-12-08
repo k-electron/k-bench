@@ -11,6 +11,8 @@ export class TerminalConnectionProbe {
   readonly connection: TerminalConnection;
   private readonly decoder = new TextDecoder();
   private received = "";
+  /** For each output message in order, whether the connection marked it as replacing the screen. */
+  readonly replacingScreen: boolean[] = [];
   reconnecting = false;
   ended = false;
   /** How many sockets the connection has opened. */
@@ -21,7 +23,8 @@ export class TerminalConnectionProbe {
       this.socketsOpened += 1;
     });
     this.connection.subscribe({
-      output: (bytes) => {
+      output: (bytes, replacesScreen) => {
+        this.replacingScreen.push(replacesScreen);
         this.received += this.decoder.decode(bytes, { stream: true });
       },
       reconnecting: (on) => {

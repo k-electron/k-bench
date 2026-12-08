@@ -1,14 +1,7 @@
 import { ScrollTextIcon } from "lucide-react";
 import { type ReactNode, useRef, useState } from "react";
 import type { SessionState, WorkspaceState } from "../../../src/shared/state-protocol.ts";
-import {
-  closeTranscript,
-  finishTranscriptClose,
-  type SlotTranscript,
-  toggleTranscript,
-  useTranscript,
-} from "../transcriptView";
-import type { PaneContent, Side, WorkspaceView as View } from "../workspaceView";
+import type { Panes, PaneView, Side } from "../panes";
 import { ContextUsedMeter } from "./ContextUsedMeter";
 import { IconButton } from "./IconButton";
 import { MissingPane } from "./MissingPane";
@@ -72,51 +65,26 @@ function Rail({
 }
 
 /**
- * A Session's terminal in a Pane, or why it has none. A starting Prime or Worker waits for
- * its terminal, which shows Claude Code's own startup. Otherwise a Session that isn't
- * running offers Restart, or in a Missing Workspace, where it can't start, Change folder.
- * The desktop's Panes and the phone's one Session on screen both show this.
+ * A Pane's terminal, or why it has none, as `Panes` says: Restart for a Stopped Session, or
+ * in a Missing Workspace, where it can't start, Change folder. The desktop's Panes and the
+ * Phone layout's one Pane both show this.
  */
-export function SessionBody({
-  session,
+export function PaneBody({
+  pane,
   workspace,
   workspaces,
-  focused,
-  takesFocus,
-  paused,
-  starting,
 }: {
-  session: SessionState;
-  /** The Workspace it belongs to. */
+  pane: PaneView;
+  /** The Workspace its Session belongs to. */
   workspace: WorkspaceState;
   /** Every Workspace, for the folder picker of a Missing one's Change folder. */
   workspaces: WorkspaceState[];
-  /** Whether its terminal should have the keyboard. */
-  focused: boolean;
-  /** Passed to `TerminalView`. */
-  takesFocus?: boolean;
-  /**
-   * Its Transcript covers the terminal, which then lets go of the Session: reading the
-   * Transcript isn't viewing the Session, so its Bell can be raised.
-   */
-  paused?: boolean;
-  /** The Workspace is being opened, which starts its Prime and Worker. */
-  starting: boolean;
 }) {
-  const waiting = starting && session.role !== null;
-  if (session.status !== "running" && !waiting && workspace.missing) {
+  if (!pane.session) return null;
+  if (pane.shows === "missing") {
     return <MissingPane workspace={workspace} workspaces={workspaces} />;
   }
-  return (
-    <Pane
-      key={session.id}
-      session={session}
-      focused={focused}
-      takesFocus={takesFocus}
-      paused={paused}
-      starting={waiting}
-    />
-  );
+  return <Pane key={pane.session.id} pane={pane} />;
 }
 
 /** A label bar's toggle that opens its Pane's Transcript over the terminal, and closes it. */
@@ -150,31 +118,19 @@ function LabelBar({ children }: { children: ReactNode }) {
  * its Worker, or an Other Session, in the right, with a draggable divider between them.
  */
 export function WorkspaceView({
-  view,
+  panes,
   workspaces,
 }: {
-  view: View;
+  panes: Panes;
   /** Every Workspace, for the folder picker of a Missing one's Change folder. */
   workspaces: WorkspaceState[];
 }) {
   const grid = useRef<HTMLDivElement>(null);
   // Where the divider was when a drag began: a drag that shuts a Pane reopens it there.
-  const dragFrom = useRef(view.ratio);
+  const dragFrom = useRef(panes.divider.ratio);
   const [dragging, setDragging] = useState(false);
 
-  // A Pane shut to its Rail shows no Session, so its Transcript closes with it.
-  const shownIn = (side: Side) => {
-    const content = view[side];
-    return content.kind === "session" && view.shut !== side
-      ? content.session.id
-      : undefined;
-  };
-  const transcript: Record<Side, SlotTranscript> = {
-    left: useTranscript("left", shownIn("left")),
-    right: useTranscript("right", shownIn("right")),
-  };
-
-  const { workspace } = view;
+  const { workspace } = panes;
   if (!workspace) {
     return (
       <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">
@@ -183,78 +139,69 @@ export function WorkspaceView({
     );
   }
 
-  const body = (side: Side, session: SessionState) => (
-    <SessionBody
-      session={session}
-      workspace={workspace}
-      workspaces={workspaces}
-      // An open Transcript has the keyboard; the terminal takes it back, and its Session, as
-      // soon as it closes, while the Transcript is still sliding away.
-      focused={view.focusedTerminal === side && !transcript[side].open}
-      paused={transcript[side].open}
-      starting={view.starting}
-    />
-  );
-
-  const slot = (side: Side, content: PaneContent, label: ReactNode) => (
-    // biome-ignore lint/a11y/useSemanticElements: a <fieldset> brings form styling; this only names the slot
-    <div
-      role="group"
-      aria-label={side === "left" ? "Left Pane" : "Right Pane"}
-      // Capture, so clicking into the terminal counts. Focus on the label bar's Context used
-      // ring is only there to open its tooltip, so it leaves the keyboard where it is rather
-      // than handing it to this Pane's terminal.
-      onFocusCapture={(event) => {
-        if (!(event.target as Element).closest('[role="meter"]'))
-          view.focusTerminal(side);
-      }}
-      className="flex min-h-0 min-w-0 flex-col"
-    >
-      {view.shut === side && content.kind === "session" ? (
-        <Rail side={side} session={content.session} onOpen={() => view.reopen(side)} />
-      ) : (
-        <>
-          <LabelBar>
-            {label}
-            {content.kind === "session" && (
-              <div className="ml-auto flex items-center gap-1">
-                {content.session.kind === "claude" && (
-                  <TranscriptToggle
-                    open={transcript[side].open}
-                    onToggle={() => toggleTranscript(side, content.session.id)}
+  const slot = (side: Side, label: ReactNode) => {
+    const pane = panes[side];
+    const { session, transcript } = pane;
+    return (
+      // biome-ignore lint/a11y/useSemanticElements: a <fieldset> brings form styling; this only names the slot
+      <div
+        role="group"
+        aria-label={side === "left" ? "Left Pane" : "Right Pane"}
+        // Capture, so clicking into the terminal counts. Focus on the label bar's Context used
+        // ring is only there to open its tooltip, so it leaves the keyboard where it is rather
+        // than handing it to this Pane's terminal.
+        onFocusCapture={(event) => {
+          if (!(event.target as Element).closest('[role="meter"]')) panes.focusPane(side);
+        }}
+        className="flex min-h-0 min-w-0 flex-col"
+      >
+        {pane.shows === "rail" && session ? (
+          <Rail side={side} session={session} onOpen={() => panes.reopen(side)} />
+        ) : (
+          <>
+            <LabelBar>
+              {label}
+              {session && (
+                <div className="ml-auto flex items-center gap-1">
+                  {session.kind === "claude" && (
+                    <TranscriptToggle
+                      open={transcript.open}
+                      onToggle={transcript.toggle}
+                    />
+                  )}
+                  <ContextUsedMeter
+                    session={session}
+                    variant="ring"
+                    tooltip
+                    ringSize={28}
                   />
-                )}
-                <ContextUsedMeter
-                  session={content.session}
-                  variant="ring"
-                  tooltip
-                  ringSize={28}
+                </div>
+              )}
+            </LabelBar>
+            <div className="relative min-h-0 flex-1">
+              <PaneBody pane={pane} workspace={workspace} workspaces={workspaces} />
+              {session && transcript.drawn && (
+                <Transcript
+                  session={session}
+                  timesOpened={transcript.timesOpened}
+                  closing={!transcript.open}
+                  onClose={transcript.close}
+                  onClosed={transcript.finishClose}
                 />
-              </div>
-            )}
-          </LabelBar>
-          <div className="relative min-h-0 flex-1">
-            {content.kind === "session" && body(side, content.session)}
-            {content.kind === "session" && transcript[side].drawn && (
-              <Transcript
-                session={content.session}
-                timesOpened={transcript[side].timesOpened}
-                closing={!transcript[side].open}
-                onClose={() => closeTranscript(side)}
-                onClosed={() => finishTranscriptClose(side)}
-              />
-            )}
-          </div>
-        </>
-      )}
-    </div>
-  );
+              )}
+            </div>
+          </>
+        )}
+      </div>
+    );
+  };
 
-  const { left, right, ratio, shut } = view;
+  const { left, right, divider } = panes;
+  const { ratio, shut } = divider;
   const moveDivider = (clientX: number) => {
     const rect = grid.current?.getBoundingClientRect();
     if (rect && rect.width > 0) {
-      view.setRatio((clientX - rect.left) / rect.width, dragFrom.current);
+      panes.setRatio((clientX - rect.left) / rect.width, dragFrom.current);
     }
   };
   const position = shut === "left" ? 0 : shut === "right" ? 1 : ratio;
@@ -267,11 +214,10 @@ export function WorkspaceView({
     >
       {slot(
         "left",
-        left,
         <span className="flex items-center gap-1.5 px-1 text-sm font-medium">
           <SessionIcon session={{ role: "prime", kind: "claude" }} className="size-3.5" />
           Prime
-          {left.kind === "session" && <SessionMarker session={left.session} />}
+          {left.session && <SessionMarker session={left.session} />}
         </span>,
       )}
       {/* biome-ignore lint/a11y/useSemanticElements: a focusable separator is the ARIA pattern for a resizable divider */}
@@ -299,27 +245,26 @@ export function WorkspaceView({
             moveDivider(event.clientX);
           }
         }}
-        onDoubleClick={() => view.setRatio(0.5)}
+        onDoubleClick={() => panes.setRatio(0.5)}
         onKeyDown={(event) => {
           const step =
             event.key === "ArrowLeft" ? -0.02 : event.key === "ArrowRight" ? 0.02 : 0;
           if (!step) return;
           event.preventDefault();
           // A step away from a shut Pane's edge reopens it; a step into an edge shuts.
-          if (!shut) view.setRatio(ratio + step);
-          else if ((shut === "left") === step > 0) view.reopen(shut);
+          if (!shut) panes.setRatio(ratio + step);
+          else if ((shut === "left") === step > 0) panes.reopen(shut);
         }}
       />
       {slot(
         "right",
-        right,
         <RightPaneTabs
-          worker={view.worker}
-          tabs={view.tabs}
-          shownId={right.kind === "session" ? right.session.id : undefined}
-          onShowWorker={view.showWorker}
-          onShowTab={(id) => view.openOtherSession(workspace.id, id)}
-          onCloseTab={view.closeTab}
+          worker={panes.worker}
+          tabs={panes.tabs}
+          shownId={right.session?.id}
+          onShowWorker={panes.showWorker}
+          onShowTab={(id) => panes.show(workspace.id, id)}
+          onCloseTab={panes.closeTab}
         />,
       )}
     </div>
