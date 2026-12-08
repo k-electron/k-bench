@@ -328,6 +328,45 @@ describe("Terminal connection", () => {
       await waitForSize(phone, socket, session.id, "60x25");
     });
 
+    it("passes on no output from a socket it let go of", () => {
+      // Sockets the test delivers on by hand: unlike a browser's, they still do once closed.
+      const sockets: TerminalSocket[] = [];
+      const connection = createTerminalConnection({
+        sessionId: "any-session",
+        size: { cols: 50, rows: 20 },
+        openSocket: () => {
+          const socket: TerminalSocket = {
+            binaryType: "",
+            readyState: 1,
+            onopen: null,
+            onmessage: null,
+            onclose: null,
+            send: () => {},
+            close: () => {},
+          };
+          sockets.push(socket);
+          return socket;
+        },
+      });
+      const heard: [string, boolean][] = [];
+      connection.subscribe({
+        output: (bytes, replacesScreen) => {
+          heard.push([new TextDecoder().decode(bytes), replacesScreen]);
+        },
+      });
+      const deliver = (socket: number, text: string) =>
+        sockets[socket]?.onmessage?.({ data: new TextEncoder().encode(text).buffer });
+
+      connection.pause();
+      deliver(0, "late while paused");
+      connection.resume();
+      deliver(0, "late after the resume");
+      deliver(1, "redraw");
+
+      expect(heard).toEqual([["redraw", true]]);
+      connection.close();
+    });
+
     it("marks the first output after a resume, and only that, as replacing the screen", async () => {
       const { instance, session } = await bootSession();
       const terminal = instance.openTerminalConnection(session.id);
