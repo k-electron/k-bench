@@ -17,6 +17,15 @@ async function bootSession(folderName = "project") {
   return { instance, server, folder, workspace, session };
 }
 
+/**
+ * How many ptys, and kqueues watching for a pty's program to exit, the server holds. A test
+ * instance's server runs in the test's own process.
+ */
+function terminalFilesOpen(): number {
+  const files = execFileSync("lsof", ["-p", String(process.pid)], { encoding: "utf8" });
+  return files.split("\n").filter((file) => /ptmx|KQUEUE/.test(file)).length;
+}
+
 describe("Terminal WebSocket", () => {
   it("shows the output of a command typed into the Session", async () => {
     const { server, session } = await bootSession();
@@ -131,6 +140,25 @@ describe("Terminal WebSocket", () => {
     const terminal = await server.openTerminal("no-such-session");
 
     await terminal.waitForEnded();
+  });
+
+  it("gives back what macOS lent each terminal once it closes", async () => {
+    // macOS has only a few hundred ptys for every app together, and the server runs for weeks.
+    const { instance, server, session } = await bootSession();
+    const before = terminalFilesOpen();
+
+    for (let i = 0; i < 10; i++) {
+      const terminal = await server.openTerminal(session.id);
+      await pollUntil(() => attachedClientCount(instance.config.tmuxSocket, session.id));
+      terminal.close();
+      await pollUntil(
+        () => attachedClientCount(instance.config.tmuxSocket, session.id) === 0,
+      );
+    }
+
+    await pollUntil(() => terminalFilesOpen() === before, {
+      description: () => `${before} open files again; there are ${terminalFilesOpen()}`,
+    });
   });
 
   describe("the same Session open on two devices", () => {
