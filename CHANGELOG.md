@@ -6,6 +6,8 @@ Add notes under Unreleased as you change things. `pnpm release <version>` moves 
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-24
+
 ### Added
 
 - Every Session and the folder picker can now use Documents, Desktop, Downloads and iCloud Drive once you allow the new Helper: `k-bench install` sets it up, and macOS asks about each folder on the Host's own screen. Sessions already running keep running without that access until you log out, restart the Mac or run the new `k-bench restart-sessions`.
@@ -219,7 +221,8 @@ First public release. k-bench is a web app, reachable only on the owner's tailne
 - A README and a [user guide](https://github.com/k-electron/k-bench/blob/main/docs/guide/README.md): setup (Tailscale and its HTTPS certificates, installing, updating, uninstalling), daily use, using k-bench with Claude Code, and troubleshooting.
 - Requirements: macOS, Node 26 or later, tmux and Tailscale with HTTPS certificates enabled.
 
-[Unreleased]: https://github.com/k-electron/k-bench/compare/v0.11.1...HEAD
+[Unreleased]: https://github.com/k-electron/k-bench/compare/v0.12.0...HEAD
+[0.12.0]: https://github.com/k-electron/k-bench/compare/v0.11.1...v0.12.0
 [0.11.1]: https://github.com/k-electron/k-bench/compare/v0.11.0...v0.11.1
 [0.11.0]: https://github.com/k-electron/k-bench/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/k-electron/k-bench/compare/v0.9.0...v0.10.0
