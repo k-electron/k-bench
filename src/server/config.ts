@@ -1,6 +1,9 @@
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 
+/** Every Session is a tmux session named `kb-<session id>` on the instance's socket. */
+export const SESSION_PREFIX = "kb-";
+
 /** Everything that differs between the Installed instance, the Dev instance and tests. */
 export interface InstanceConfig {
   /** Folder holding the SQLite database. */

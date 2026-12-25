@@ -227,8 +227,8 @@ describe("the packed k-bench command", () => {
         helperLoaded?: boolean;
         /** What the Helper recorded about folder access. Default: everything allowed. */
         access?: object;
-        /** The tmux server Sessions run in. Default: the Helper's, process 71. */
-        tmuxPid?: number;
+        /** The tmux server Sessions run in, or null. Default: the Helper's, process 71. */
+        tmuxPid?: number | null;
         serverUp?: boolean;
         /** The only login the server admits. Default: the logged-in Tailscale user. */
         serverLogin?: string;
@@ -255,7 +255,10 @@ describe("the packed k-bench command", () => {
             ...((broken.helperLoaded ?? true) ? [HELPER_LABEL] : []),
           ],
         },
-        tmuxServer: { pid: broken.tmuxPid ?? 71, sessions: ["kb-1"] },
+        tmuxServer:
+          broken.tmuxPid === null
+            ? undefined
+            : { pid: broken.tmuxPid ?? 71, sessions: ["kb-1"] },
       });
       const { home } = homeWithHelper({
         tmuxPid: 71,
@@ -316,6 +319,13 @@ describe("the packed k-bench command", () => {
       const { result } = await setup({ helperLoaded: false });
       expect(result.status).not.toBe(0);
       expect(result.stdout).toMatch(/FAIL.*Helper/);
+      expect(result.stdout).toContain("k-bench install");
+    });
+
+    it("fails with a fix when the Helper has no tmux server running", async () => {
+      const { result } = await setup({ tmuxPid: null });
+      expect(result.status).not.toBe(0);
+      expect(result.stdout).toMatch(/FAIL.*tmux is running/);
       expect(result.stdout).toContain("k-bench install");
     });
 
@@ -585,6 +595,12 @@ describe("the packed k-bench command: the Helper", () => {
       expect(result.stdout).toMatch(/2 running Sessions/);
       expect(result.stdout).toContain("k-bench restart-sessions");
       expect(killed(stubs)).toBe(0);
+    });
+
+    it("says so too when it would replace the Helper they run under", () => {
+      const { home } = homeWithHelper({ tmuxPid: 71, version: "0" });
+      const stubs = new Stubs({ tmuxServer: { pid: 71, sessions } });
+      expect(dryRun(stubs, home).stdout).toMatch(/2 running Sessions/);
     });
 
     it("says nothing about Sessions that already run under it", () => {

@@ -35,8 +35,7 @@ describe("the Helper", () => {
     const terminal = await server.openTerminal(session.id);
     terminal.run(echoCommand("under-the-helper"));
     await terminal.waitForOutput("under-the-helper");
-    await pollUntil(() => helper.tmuxPid(), { description: "the Helper to say so" });
-    expect(helper.tmuxPid()).toBe(tmuxServerPid(socket));
+    expect(tmuxServerPid(socket)).toBe(await helper.serverUp());
   });
 
   it("is waited for by a Session started before it is up, as at login", async () => {
@@ -58,17 +57,19 @@ describe("the Helper", () => {
   it("leaves Sessions running when it crashes, and leaves them alone when it is back", async () => {
     const { helper, socket } = helperInstance();
     helper.start();
-    const pid = await pollUntil(() => helper.tmuxPid());
+    const pid = await helper.serverUp();
     plantTmuxSession(socket, "kb-running");
 
     await helper.crash();
     expect(tmuxSessionNames(socket)).toEqual(["kb-running"]);
     helper.start();
-    // It has started once it has looked at the folders again.
     await pollUntil(() => helper.access()?.done);
 
     expect(tmuxSessionNames(socket)).toEqual(["kb-running"]);
     expect(tmuxServerPid(socket)).toBe(pid);
+    // It is watching that server: it starts another once that one ends.
+    killTmuxServer(socket);
+    expect(await helper.serverUp()).not.toBe(pid);
   });
 
   it("leaves an earlier k-bench's tmux server alone, and takes over once it ends", async () => {
@@ -82,9 +83,7 @@ describe("the Helper", () => {
 
     killTmuxServer(socket);
 
-    const pid = await pollUntil(() => helper.tmuxPid());
-    expect(pid).not.toBe(old);
-    expect(tmuxServerPid(socket)).toBe(pid);
+    expect(await helper.serverUp()).not.toBe(old);
   });
 
   it("records which protected folders it may read, and looks again when asked", async () => {
@@ -109,7 +108,7 @@ describe("folders, read and made through the Helper", () => {
   async function start() {
     const { instance, helper } = helperInstance();
     helper.start();
-    await pollUntil(() => helper.tmuxPid());
+    await helper.serverUp();
     const server = await instance.start();
     const list = async (path: string) => {
       const query = `path=${encodeURIComponent(path)}`;
@@ -126,7 +125,7 @@ describe("folders, read and made through the Helper", () => {
   it("lists the same subfolders as without it, whatever they are called", async () => {
     const { instance, list } = await start();
     const parent = instance.makeFolder("parent");
-    const odd = `it's #{pane_id} #S "$(whoami)" \\ é 日本`;
+    const odd = `it's #[x] ##[ #{pane_id} #S "$(whoami)" \\ é 日本`;
     for (const name of [odd, "plain", ".hidden"]) mkdirSync(join(parent, name));
     writeFileSync(join(parent, "file.txt"), "not a folder");
     symlinkSync(join(parent, "plain"), join(parent, "link"));
@@ -140,6 +139,24 @@ describe("folders, read and made through the Helper", () => {
       "inside",
     ]);
     expect((await list(join(parent, "plain"))).directories).toEqual([]);
+  });
+
+  it("lists a folder with thousands of subfolders", async () => {
+    const { instance, list } = await start();
+    const parent = instance.makeFolder(`long-${"x".repeat(200)}`);
+    for (let i = 0; i < 4_000; i++) mkdirSync(join(parent, `${"y".repeat(100)}-${i}`));
+
+    expect((await list(parent)).directories).toHaveLength(4_000);
+  });
+
+  it("waits for the Helper's tmux server, as just after login", async () => {
+    const { instance, helper } = helperInstance();
+    const server = await instance.start();
+
+    const listing = server.request("/api/directories");
+    helper.start();
+
+    expect((await listing).status).toBe(200);
   });
 
   it("says when a folder can't be read", async () => {
@@ -157,7 +174,7 @@ describe("folders, read and made through the Helper", () => {
 
   it("makes a new Workspace's missing folders, and names one it couldn't make", async () => {
     const { instance, server } = await start();
-    const folder = join(instance.root, "new's", "#{pid}", "app");
+    const folder = join(instance.root, "new's", "#{pid}", "a#[b");
     await server.post("/api/workspaces", { folder, createMissingFolders: true });
     expect((await server.state()).workspaces).toMatchObject([{ folder, missing: false }]);
 

@@ -12,7 +12,8 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
+import { AGENT_PATH_DIRS } from "./command-lib.ts";
 
 /** Where the Tailscale macOS app keeps its command-line tool. */
 export const TAILSCALE_APP_CLI = "/Applications/Tailscale.app/Contents/MacOS/Tailscale";
@@ -104,7 +105,7 @@ export const SERVER_ENTRY = "dist/js/src/server/main.js";
  * - `AbandonProcessGroup`: when launchd stops the job it must not kill the rest of its
  *   process group, which is where tmux (and so every Session) may live (ADR-0001).
  */
-export function launchAgentPlist(options: {
+function launchAgentPlist(options: {
   label: string;
   /** The program, by its absolute path, and its arguments. */
   program: string[];
@@ -149,7 +150,7 @@ ${env}
 }
 
 /** The server's LaunchAgent: the installed copy, run by `nodePath` from the app folder. */
-export function buildLaunchAgentPlist(options: {
+export function serverLaunchAgentPlist(options: {
   label: string;
   nodePath: string;
   appDir: string;
@@ -160,6 +161,31 @@ export function buildLaunchAgentPlist(options: {
     ...options,
     program: [options.nodePath, join(options.appDir, SERVER_ENTRY)],
     workingDirectory: options.appDir,
+  });
+}
+
+/**
+ * The Helper's LaunchAgent (ADR-0012). Its PATH leaves out Node's folder, which a Node update
+ * can change: the Helper would then be restarted for nothing.
+ */
+export function helperLaunchAgentPlist(options: {
+  label: string;
+  /** The Helper app's program. */
+  executable: string;
+  tmux: string;
+  tmuxSocket: string;
+  /** Where it records what the commands read. */
+  stateDir: string;
+  home: string;
+  logPath: string;
+}): string {
+  const path = [...new Set([dirname(options.tmux), ...AGENT_PATH_DIRS])];
+  return launchAgentPlist({
+    label: options.label,
+    program: [options.executable, options.tmux, options.tmuxSocket, options.stateDir],
+    workingDirectory: options.home,
+    logPath: options.logPath,
+    env: { PATH: path.join(delimiter), HOME: options.home },
   });
 }
 

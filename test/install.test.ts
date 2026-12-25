@@ -13,11 +13,12 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
-  buildLaunchAgentPlist,
   findExecutable,
+  helperLaunchAgentPlist,
   nodePtyProblems,
   parseTailscaleStatus,
   resolveTailscaleCli,
+  serverLaunchAgentPlist,
   stageApp,
   swapInStagedApp,
 } from "../scripts/install-lib.ts";
@@ -43,6 +44,8 @@ interface ParsedPlist {
   ProgramArguments: string[];
   WorkingDirectory: string;
   EnvironmentVariables: Record<string, string>;
+  AbandonProcessGroup: boolean;
+  KeepAlive: boolean;
 }
 
 /** The plist as macOS's own tooling reads it, not as text. */
@@ -65,7 +68,7 @@ describe.skipIf(process.platform !== "darwin")("the LaunchAgent plist", () => {
   };
   const plist = () =>
     readPlist(
-      buildLaunchAgentPlist({
+      serverLaunchAgentPlist({
         label: "com.k-bench.server",
         nodePath: "/opt/homebrew/bin/node",
         appDir,
@@ -87,10 +90,38 @@ describe.skipIf(process.platform !== "darwin")("the LaunchAgent plist", () => {
     expect(plist().EnvironmentVariables).toEqual(env);
   });
 
+  it("runs the Helper on the instance's tmux, with a PATH no Node update changes", () => {
+    const app = "/Users/me/Library/Application Support/k-bench/helper";
+    const parsed = readPlist(
+      helperLaunchAgentPlist({
+        label: "com.k-bench.helper",
+        executable: `${app}/k-bench.app/Contents/MacOS/k-bench`,
+        tmux: "/opt/local/bin/tmux",
+        tmuxSocket: "k-bench",
+        stateDir: app,
+        home: "/Users/me",
+        logPath: "/Users/me/Library/Logs/k-bench/k-bench.log",
+      }),
+    );
+    expect(parsed.ProgramArguments).toEqual([
+      `${app}/k-bench.app/Contents/MacOS/k-bench`,
+      "/opt/local/bin/tmux",
+      "k-bench",
+      app,
+    ]);
+    expect(parsed.EnvironmentVariables).toEqual({
+      HOME: "/Users/me",
+      PATH: "/opt/local/bin:/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
+    });
+    // Stopping it must not take the tmux server, and so every Session, with it.
+    expect(parsed.AbandonProcessGroup).toBe(true);
+    expect(parsed.KeepAlive).toBe(true);
+  });
+
   it("survives characters that are special in XML", () => {
     const login = `a&b<c>"d'@example.com`;
     const parsed = readPlist(
-      buildLaunchAgentPlist({
+      serverLaunchAgentPlist({
         label: "com.k-bench.server",
         nodePath: "/usr/local/bin/node",
         appDir: "/a & b/app",

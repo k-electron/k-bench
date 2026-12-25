@@ -49,13 +49,13 @@ const MKDIR_CODES: ReadonlyArray<[message: string, code: string]> = [
 export function helperAccess(tmux: TmuxDriver): FolderAccess {
   return {
     async subfolders(folder) {
-      // The names go through tmux as hex, which it can't alter, and end in a null byte, the
-      // only one a name can't hold.
+      // The names (each as `./name`) go through tmux as hex, which it can't alter, and end in
+      // a null byte, the only one a name can't hold.
       const output = await tmux.runShell(
         `folder=${shellWord(folder)}
-ls -f "$folder" >/dev/null 2>&1 || { echo unreadable; exit 0; }
+cd -- "$folder" 2>/dev/null && ls -f >/dev/null 2>&1 || { echo unreadable; exit 0; }
 echo readable
-find -L "$folder" -mindepth 1 -maxdepth 1 -type d -print0 2>/dev/null | od -An -v -tx1`,
+find -L . -mindepth 1 -maxdepth 1 -type d -print0 2>/dev/null | od -An -v -tx1`,
       );
       const [verdict, ...hex] = output.split("\n");
       if (verdict !== "readable") throw new Error(`unreadable: ${folder}`);

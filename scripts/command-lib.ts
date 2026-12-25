@@ -36,6 +36,17 @@ export function launchdDomain(): string {
   return `gui/${process.getuid?.() ?? 501}`;
 }
 
+/** What every LaunchAgent has on its PATH, since launchd gives it almost nothing. */
+export const AGENT_PATH_DIRS = [
+  "/opt/homebrew/bin",
+  "/opt/homebrew/sbin",
+  "/usr/local/bin",
+  "/usr/bin",
+  "/bin",
+  "/usr/sbin",
+  "/sbin",
+];
+
 /** The directories on PATH. */
 export function pathDirs(env: NodeJS.ProcessEnv = process.env): string[] {
   return (env.PATH ?? "").split(delimiter).filter(Boolean);

@@ -4,11 +4,9 @@
 import { execFileSync } from "node:child_process";
 import { copyFileSync, mkdirSync, rmSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import { HELPER_EXECUTABLE, HELPER_INFO } from "./helper-lib.ts";
 
 const SOURCE = resolve(import.meta.dirname, "../helper");
-
-/** The program inside the app. */
-export const HELPER_EXECUTABLE = "Contents/MacOS/k-bench";
 
 /** Builds the app in `outDir`, replacing one already there, and returns its path. */
 export function buildHelper(outDir: string): string {
@@ -16,7 +14,7 @@ export function buildHelper(outDir: string): string {
   const executable = join(app, HELPER_EXECUTABLE);
   rmSync(app, { recursive: true, force: true });
   mkdirSync(dirname(executable), { recursive: true });
-  copyFileSync(join(SOURCE, "Info.plist"), join(app, "Contents/Info.plist"));
+  copyFileSync(join(SOURCE, "Info.plist"), join(app, HELPER_INFO));
   execFileSync(
     "clang",
     [

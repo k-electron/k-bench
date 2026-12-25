@@ -3,17 +3,17 @@ import { userInfo } from "node:os";
 import { setTimeout as sleep } from "node:timers/promises";
 import { promisify } from "node:util";
 import * as pty from "node-pty";
+import { SESSION_PREFIX } from "./config.ts";
 
 const execFileAsync = promisify(execFile);
-
-/** Every Session is a tmux session named `kb-<session id>` on the instance's socket. */
-const PREFIX = "kb-";
 
 /** The Session-scoped tmux user option that holds a Session's Bell; set means rung. */
 const BELL_OPTION = "@kb-bell";
 /** The tmux `wait-for` channel signalled whenever a Bell may have been raised or cleared. */
 const BELL_CHANNEL = "kb-bell-changed";
-/** How long starting a Session waits for the Helper's tmux server, as at login. */
+/** The most a command may print: a folder can hold a great many subfolders. */
+const MAX_OUTPUT_BYTES = 64 * 1024 * 1024;
+/** How long a Session or a folder waits for the Helper's tmux server, as at login. */
 const SERVER_WAIT_MS = 10_000;
 /** How often it looks for one meanwhile. */
 const SERVER_RETRY_MS = 200;
@@ -67,7 +67,7 @@ export interface PaneOptionChange {
  * failing.
  */
 function paneOf(id: string): string {
-  return `=${PREFIX}${id}:`;
+  return `=${SESSION_PREFIX}${id}:`;
 }
 
 /**
@@ -164,7 +164,7 @@ export interface TmuxClient {
 export class NoTmuxServerError extends Error {
   constructor() {
     super(
-      "The k-bench helper that runs your Sessions isn't running. Run `k-bench status` on the Host.",
+      "The Helper that runs your Sessions isn't running. Run `k-bench status` on the Host.",
     );
   }
 }
@@ -186,10 +186,7 @@ export class TmuxDriver {
   private readonly watches = new Set<ChannelWatcher>();
 
   /** With `helperStartsTmux`, no command starts a tmux server: the Helper does (ADR-0012). */
-  constructor(
-    socket: string,
-    { helperStartsTmux = false }: { helperStartsTmux?: boolean } = {},
-  ) {
+  constructor(socket: string, { helperStartsTmux }: { helperStartsTmux: boolean }) {
     this.socket = socket;
     this.helperStartsTmux = helperStartsTmux;
   }
@@ -217,17 +214,19 @@ export class TmuxDriver {
       if (index > 0) args.push(";");
       args.push(...command);
     });
-    const { stdout } = await execFileAsync("tmux", args, { env: this.env() });
+    const { stdout } = await execFileAsync("tmux", args, {
+      env: this.env(),
+      maxBuffer: MAX_OUTPUT_BYTES,
+    });
     return stdout;
   }
 
   /** Runs `commands`, waiting a while for the Helper's tmux server when there is none yet. */
-  private async runOnceServerIsUp(...commands: string[][]): Promise<void> {
+  private async runOnceServerIsUp(...commands: string[][]): Promise<string> {
     const deadline = Date.now() + SERVER_WAIT_MS;
     for (;;) {
       try {
-        await this.run(...commands);
-        return;
+        return await this.run(...commands);
       } catch (error) {
         if (!this.helperStartsTmux || !isNoServer(error)) throw error;
         if (Date.now() >= deadline) throw new NoTmuxServerError();
@@ -241,12 +240,12 @@ export class TmuxDriver {
    * macOS gives it the folder access Sessions have, which this server lacks (ADR-0012).
    */
   async runShell(script: string): Promise<string> {
-    try {
-      // tmux expands formats in the script, where `##` stands for `#`.
-      return await this.run(["run-shell", script.replaceAll("#", "##")]);
-    } catch (error) {
-      throw isNoServer(error) ? new NoTmuxServerError() : error;
-    }
+    // tmux expands formats in what it is given, with no way to escape every `#`, so the
+    // script goes as octal, which holds none.
+    const octal = [...Buffer.from(script)]
+      .map((byte) => `\\${byte.toString(8).padStart(3, "0")}`)
+      .join("");
+    return this.runOnceServerIsUp(["run-shell", `eval "$(printf '${octal}')"`]);
   }
 
   /**
@@ -262,7 +261,7 @@ export class TmuxDriver {
       "new-session",
       "-d",
       "-s",
-      PREFIX + id,
+      SESSION_PREFIX + id,
       "-c",
       folder,
       // Why, and why per Session: `tmux.ts` in `docs/internals/layout.md`.
@@ -318,7 +317,7 @@ export class TmuxDriver {
 
   async killSession(id: string): Promise<void> {
     try {
-      await this.run(["kill-session", "-t", `=${PREFIX}${id}`]);
+      await this.run(["kill-session", "-t", `=${SESSION_PREFIX}${id}`]);
     } catch (error) {
       if (!isNoSuchSession(error)) throw error;
     }
@@ -348,11 +347,11 @@ export class TmuxDriver {
     }
     return stdout
       .split("\n")
-      .filter((line) => line.startsWith(PREFIX))
+      .filter((line) => line.startsWith(SESSION_PREFIX))
       .map((line) => {
         const [name = "", bell = "", output = "", ...values] = line.split(FIELD);
         return {
-          id: name.slice(PREFIX.length),
+          id: name.slice(SESSION_PREFIX.length),
           bell: bell !== "",
           lastOutput: Number(output) || 0,
           options: Object.fromEntries(
@@ -435,7 +434,7 @@ export class TmuxDriver {
   spawnClient(id: string, size: Size): TmuxClient {
     const client = pty.spawn(
       "tmux",
-      [...this.baseArgs(), "attach-session", "-t", `=${PREFIX}${id}`],
+      [...this.baseArgs(), "attach-session", "-t", `=${SESSION_PREFIX}${id}`],
       {
         name: "xterm-256color",
         cols: size.cols,

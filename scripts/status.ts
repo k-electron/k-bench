@@ -1,6 +1,7 @@
 // `k-bench status`: a one-command health check of the Installed instance. Each check prints
 // as ok or FAIL, a failure with a one-line fix, and the exit status is non-zero when any
-// check failed. A note is something to improve, with its fix, and never a failure. It only looks: it never changes the machine, the tailnet or the app.
+// check failed. A note is something to improve, with its fix, and never a failure. It only
+// looks: it never changes the machine, the tailnet or the app.
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -15,10 +16,11 @@ import {
   pathDirs as pathDirsOf,
 } from "./command-lib.ts";
 import {
-  FOLDER_ACCESS_FIX,
+  describeSessions,
+  folderAccessProblems,
   HELPER_LABEL,
   readFolderAccess,
-  runningSessions,
+  serverAnswers,
   sessionsOutsideHelper,
 } from "./helper-lib.ts";
 import {
@@ -129,33 +131,6 @@ async function checkServer(port: number, login: string | undefined): Promise<Che
   );
 }
 
-/** What is worth noting about the folders macOS protects: nothing when all are allowed. */
-function folderAccessNotes(dataDir: string): Check[] {
-  const name = "folder access";
-  const access = readFolderAccess(dataDir);
-  if (!access) return [];
-  const notes: Check[] = [];
-  if (access.denied.length > 0) {
-    notes.push(
-      note(
-        name,
-        `macOS keeps your Sessions out of ${access.denied.join(", ")}`,
-        FOLDER_ACCESS_FIX,
-      ),
-    );
-  }
-  if (!access.done) {
-    notes.push(
-      note(
-        name,
-        "macOS is waiting for an answer on this Mac's screen",
-        "click Allow there for each folder you want your Sessions to use",
-      ),
-    );
-  }
-  return notes;
-}
-
 /** The version `k-bench install` recorded in the installed app, e.g. `0.1.0`. */
 function installedVersion(appDir: string): string | undefined {
   try {
@@ -189,6 +164,7 @@ export async function status(argv: string[]): Promise<void> {
   const checks: Check[] = [];
 
   const tmux = findExecutable("tmux", pathDirs);
+  const instance = tmux ? { ...config, tmux } : undefined;
   checks.push(
     tmux
       ? ok("tmux is found", tmux)
@@ -260,20 +236,36 @@ export async function status(argv: string[]): Promise<void> {
       ? ok("the Helper is loaded", HELPER_LABEL)
       : fail(
           "the Helper is loaded",
-          `${HELPER_LABEL} is not loaded in launchd, so no Session can start`,
+          `${HELPER_LABEL} is not loaded in launchd, so Sessions may not start`,
           "run `k-bench install` to install and load it",
         ),
   );
 
+  if (instance) {
+    checks.push(
+      serverAnswers(instance)
+        ? ok("tmux is running")
+        : fail(
+            "tmux is running",
+            "no tmux server answers, so no Session can start",
+            `run \`k-bench install\`, or look in ${LOG_HINT} for why the Helper couldn't start it`,
+          ),
+    );
+  } else {
+    checks.push(skip("tmux is running", "needs tmux"));
+  }
+
   checks.push(await checkServer(port, login));
 
-  checks.push(...folderAccessNotes(config.dataDir));
-  const outside = tmux ? sessionsOutsideHelper({ ...config, tmux }) : 0;
+  for (const { problem, fix } of folderAccessProblems(readFolderAccess(config.dataDir))) {
+    checks.push(note("folder access", problem, fix));
+  }
+  const outside = instance ? sessionsOutsideHelper(instance) : 0;
   if (outside > 0) {
     checks.push(
       note(
         "folder access",
-        `${runningSessions(outside)} started before the Helper, and can't use its folder access`,
+        `${describeSessions(outside)} outside the Helper, so without its folder access`,
         "run `k-bench restart-sessions`, which stops them, or log out of this Mac and in again",
       ),
     );
@@ -314,8 +306,8 @@ export async function status(argv: string[]): Promise<void> {
 
   const failed = checks.filter((check) => check.result === "fail").length;
   if (failed > 0) {
-    const asked = checks.filter((check) => check.result !== "note").length;
-    console.log(`${failed} of ${asked} checks failed.`);
+    const checked = checks.filter((check) => check.result !== "note").length;
+    console.log(`${failed} of ${checked} checks failed.`);
     process.exit(1);
   }
   console.log("All checks passed.");

@@ -2,7 +2,10 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { buildHelper, HELPER_EXECUTABLE } from "../../scripts/build-helper.ts";
+import { buildHelper } from "../../scripts/build-helper.ts";
+import { HELPER_EXECUTABLE } from "../../scripts/helper-lib.ts";
+import { pollUntil } from "./poll.ts";
+import { tmuxServerPid } from "./tmux.ts";
 
 /**
  * The real Helper (`helper/helper.c`), run on a throwaway tmux socket. Its home folder is a
@@ -53,6 +56,8 @@ export class TestHelper {
     const exited = new Promise((resolve) => helper.once("exit", resolve));
     helper.kill("SIGKILL");
     await exited;
+    // So that what is read next is what a restarted Helper found.
+    rmSync(join(this.stateDir, "access.json"), { force: true });
   }
 
   /** What the Helper has recorded about folder access, or undefined before it has. */
@@ -71,6 +76,21 @@ export class TestHelper {
     } catch {
       return undefined;
     }
+  }
+
+  /** Waits until the tmux server the Helper started answers; returns its process ID. */
+  serverUp(): Promise<string> {
+    return pollUntil(
+      () => {
+        const pid = this.tmuxPid();
+        try {
+          return pid === tmuxServerPid(this.socket) ? pid : undefined;
+        } catch {
+          return undefined; // Not up yet.
+        }
+      },
+      { description: "the Helper's tmux server" },
+    );
   }
 
   /** Used as a module an instance stops (`TestInstance.stopOnDispose`). */

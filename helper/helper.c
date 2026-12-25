@@ -148,20 +148,17 @@ static void wait_for_other(pid_t pid) {
 /** Runs the tmux server until it ends. `-D` keeps it a child, and running with no Sessions. */
 static void run_server(void) {
   char *const arguments[] = {"tmux", "-u", "-L", (char *)socket_name, "-D", NULL};
+  char text[32];
   pid_t pid = start_tmux(arguments, -1);
-  if (pid < 0) return;
-  // Said only once it answers, so tmux.pid never names one that lost the socket to another.
-  for (int attempt = 0; attempt < 50; attempt++) {
-    pid_t running = running_server();
-    if (running == pid) {
-      char text[32];
-      snprintf(text, sizeof text, "%d\n", pid);
-      write_state("tmux.pid", text);
-      break;
-    }
-    if (running > 0) break;
-    usleep(100 * 1000);
+  if (pid < 0) {
+    fprintf(stderr, "The k-bench Helper could not start %s\n", tmux);
+    sleep(10);
+    return;
   }
+  // Tells the commands which tmux server is this app's. Written at once, so that a crash
+  // can't leave a running one unnamed.
+  snprintf(text, sizeof text, "%d\n", pid);
+  write_state("tmux.pid", text);
   wait_for_exit(pid);
 }
 

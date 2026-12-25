@@ -21,7 +21,7 @@ export async function bootAttachments(
 ) {
   const instance = createTestInstance();
   const socket = instance.config.tmuxSocket;
-  const tmux = new TmuxDriver(socket);
+  const tmux = new TmuxDriver(socket, instance.config);
   const sessionId = "session-under-test";
   const folder = instance.makeFolder("project");
   await tmux.createSession(sessionId, folder, shellCommand(folder));

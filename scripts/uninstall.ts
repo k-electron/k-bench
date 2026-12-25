@@ -1,7 +1,7 @@
 // `k-bench uninstall`: removes the Installed instance without the owner needing to know how
-// it was installed. By default it stops the LaunchAgent and removes it, removes k-bench's own
-// `tailscale serve` entry (on whichever port; every other entry stays) and deletes the app
-// folder, keeping the database and the `k-bench` tmux server, so running Sessions carry on
+// it was installed. By default it stops and removes the LaunchAgent and the Helper, removes
+// k-bench's own `tailscale serve` entry (on whichever port; every other entry stays) and
+// deletes the app folder, keeping the database and the `k-bench` tmux server, so running Sessions carry on
 // and a reinstall restores everything. `--purge` also deletes the data folder and the logs
 // and ends the tmux server, which ends every Session. `--dry-run` prints every step and
 // changes nothing. Each step says so when there is nothing for it to remove.
@@ -88,26 +88,15 @@ export async function uninstall(argv: string[]): Promise<void> {
   const helperLoaded = launchAgentLoaded(HELPER_LABEL);
   if (helperLoaded || existsSync(helper.plist) || existsSync(helper.dir)) {
     await step(
-      `stop and delete the Helper: ${helper.plist} and ${helper.dir} (macOS asks about your folders again after a reinstall)`,
+      `stop and delete the Helper: ${helper.plist} and ${helper.dir} (macOS may ask about your folders again after a reinstall)`,
       async () => {
         try {
-          await removeHelper(config.dataDir);
+          const tmux = findExecutable("tmux", pathDirs);
+          await removeHelper(config.dataDir, tmux ? { ...config, tmux } : undefined);
         } catch (error) {
           console.error(`k-bench uninstall: ${(error as Error).message}.`);
           process.exit(1);
         }
-        // Its tmux server runs even with no Sessions. From here it ends with the last one.
-        const tmux = findExecutable("tmux", pathDirs);
-        const endWhenEmpty = [
-          "-N",
-          "-L",
-          config.tmuxSocket,
-          "set",
-          "-s",
-          "exit-empty",
-          "on",
-        ];
-        if (tmux) succeeds(tmux, endWhenEmpty);
       },
     );
   } else {

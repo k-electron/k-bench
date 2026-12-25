@@ -147,14 +147,16 @@ export class Service {
   }) {
     const folder = resolve(input.folder);
     if (!input.createMissingFolders) assertDirectory(folder);
-    this.assertFolderFree(folder);
     const explicit = input.name?.trim();
-    if (explicit) this.assertWorkspaceNameFree(explicit);
+    const assertFree = () => {
+      this.assertFolderFree(folder);
+      if (explicit) this.assertWorkspaceNameFree(explicit);
+    };
+    assertFree();
     if (input.createMissingFolders) {
       await makeFolders(this.folders, folder);
       // Another request may have taken the folder or the name meanwhile.
-      this.assertFolderFree(folder);
-      if (explicit) this.assertWorkspaceNameFree(explicit);
+      assertFree();
     }
     const name = explicit || availableName(basename(folder), this.workspaceNames());
     // The Prime and Worker are recorded with the Workspace and started only when asked to.
