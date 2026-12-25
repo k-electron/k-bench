@@ -13,7 +13,7 @@ The Helper is signed without an Apple Developer account, so macOS knows it by th
 - **Granting access to `node`.** It lasts only until the next Node update.
 - **A private copy of Node.** It would hold still between Node updates, but k-bench would then have to ship Node's security fixes itself.
 - **Terminal.app starting tmux.** Sessions would share Terminal's access, but Terminal would have to open at every login.
-- **A shell script as the LaunchAgent.** macOS didn't hold `/bin/zsh` responsible for the tmux it started.
+- **A shell script as the LaunchAgent.** macOS didn't hold `/bin/zsh` responsible for the tmux it started, as [tried here](https://github.com/k-electron/k-bench/pull/367).
 - **An Apple Developer ID signature.** Access should then outlast changes to the Helper, but it costs a yearly fee for something that rarely changes.
 
 ## Consequences
