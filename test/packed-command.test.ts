@@ -1,5 +1,5 @@
-import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { cpSync, existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { dirname, join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
@@ -224,6 +224,11 @@ describe("the packed k-bench command", () => {
         tmux?: boolean;
         tailscaleStatus?: unknown;
         launchAgentLoaded?: boolean;
+        helperLoaded?: boolean;
+        /** What the Helper recorded about folder access. Default: everything allowed. */
+        access?: object;
+        /** The tmux server Sessions run in, or null. Default: the Helper's, process 71. */
+        tmuxPid?: number | null;
         serverUp?: boolean;
         /** The only login the server admits. Default: the logged-in Tailscale user. */
         serverLogin?: string;
@@ -244,9 +249,21 @@ describe("the packed k-bench command", () => {
           },
           serveStatus: serveStatusOf([443, `http://127.0.0.1:${port}`]),
         },
-        launchctl: { loaded: broken.launchAgentLoaded ?? true },
+        launchctl: {
+          loaded: [
+            ...((broken.launchAgentLoaded ?? true) ? ["com.k-bench.server"] : []),
+            ...((broken.helperLoaded ?? true) ? [HELPER_LABEL] : []),
+          ],
+        },
+        tmuxServer:
+          broken.tmuxPid === null
+            ? undefined
+            : { pid: broken.tmuxPid ?? 71, sessions: ["kb-1"] },
       });
-      const home = packedTempDir();
+      const { home } = homeWithHelper({
+        tmuxPid: 71,
+        access: broken.access ?? { done: true, folders: { Documents: "allowed" } },
+      });
       const appDir = join(home, "Library/Application Support/k-bench/app");
       mkdirSync(appDir, { recursive: true });
       writeFileSync(
@@ -266,12 +283,50 @@ describe("the packed k-bench command", () => {
       const { result, stubs } = await setup();
       expect(result.status, result.stdout + result.stderr).toBe(0);
       expect(result.stdout).not.toContain("FAIL");
+      expect(result.stdout).not.toContain("note");
       expect(result.stdout).toContain("9.8.7");
       expect(result.stdout).toContain(`https://${STUB_DNS_NAME}/`);
       expect(stubs.tailscaleWrites()).toEqual([]);
       expect(stubs.launchctlCalls().every((call) => call.startsWith("print "))).toBe(
         true,
       );
+    });
+
+    it("notes folders the owner hasn't allowed, which is no failure", async () => {
+      const { result } = await setup({
+        access: { done: true, folders: { Documents: "denied", Desktop: "allowed" } },
+      });
+      expect(result.status, result.stdout).toBe(0);
+      expect(result.stdout).toMatch(/note.*Documents/);
+      expect(result.stdout).not.toMatch(/note.*Desktop/);
+      expect(result.stdout).toMatch(/fix:.*Files & Folders/);
+    });
+
+    it("notes that macOS is still waiting for an answer", async () => {
+      const { result } = await setup({ access: { done: false, folders: {} } });
+      expect(result.status, result.stdout).toBe(0);
+      expect(result.stdout).toMatch(/note.*waiting/);
+    });
+
+    it("notes Sessions still running outside the Helper", async () => {
+      const { result } = await setup({ tmuxPid: 5 });
+      expect(result.status, result.stdout).toBe(0);
+      expect(result.stdout).toMatch(/note.*1 running Session /);
+      expect(result.stdout).toMatch(/fix:.*k-bench restart-sessions/);
+    });
+
+    it("fails with a fix when the Helper isn't running, as no Session could start", async () => {
+      const { result } = await setup({ helperLoaded: false });
+      expect(result.status).not.toBe(0);
+      expect(result.stdout).toMatch(/FAIL.*Helper/);
+      expect(result.stdout).toContain("k-bench install");
+    });
+
+    it("fails with a fix when the Helper has no tmux server running", async () => {
+      const { result } = await setup({ tmuxPid: null });
+      expect(result.status).not.toBe(0);
+      expect(result.stdout).toMatch(/FAIL.*tmux is running/);
+      expect(result.stdout).toContain("k-bench install");
     });
 
     it("fails with a fix when tmux is missing", async () => {
@@ -325,7 +380,11 @@ describe("the packed k-bench command: uninstall", () => {
     return { TCP: { ...own.TCP, ...other.TCP }, Web: { ...own.Web, ...other.Web } };
   };
   const installedStubs = () =>
-    new Stubs({ launchctl: { loaded: true }, tailscale: { serveStatus: serveStatus() } });
+    new Stubs({
+      launchctl: { loaded: true },
+      tailscale: { serveStatus: serveStatus() },
+      tmuxServer: { pid: 71, sessions: ["kb-1"] },
+    });
 
   /** A HOME laid out as `k-bench install` leaves it. */
   function installedHome() {
@@ -333,12 +392,16 @@ describe("the packed k-bench command: uninstall", () => {
     const dataDir = join(home, "Library/Application Support/k-bench");
     const paths = {
       plist: join(home, "Library/LaunchAgents/com.k-bench.server.plist"),
+      helperPlist: join(home, "Library/LaunchAgents/com.k-bench.helper.plist"),
+      helper: join(dataDir, "helper"),
       app: join(dataDir, "app"),
       database: join(dataDir, "k-bench.db"),
       log: join(home, "Library/Logs/k-bench/k-bench.log"),
     };
     for (const file of [
       paths.plist,
+      paths.helperPlist,
+      join(paths.helper, "tmux.pid"),
       join(paths.app, "package.json"),
       paths.database,
       paths.log,
@@ -360,6 +423,8 @@ describe("the packed k-bench command: uninstall", () => {
     // It names what goes, and what stays...
     expect(result.stdout).toContain(paths.plist);
     expect(result.stdout).toContain(paths.app);
+    expect(result.stdout).toContain(paths.helperPlist);
+    expect(result.stdout).toContain(paths.helper);
     expect(result.stdout).toMatch(/would keep/i);
     expect(result.stdout).toContain(dataDir);
     // ...only k-bench's own entry (8443) of the two on the tailnet...
@@ -408,11 +473,18 @@ describe("the packed k-bench command: uninstall", () => {
     expect(first.status, first.stderr).toBe(0);
     expect(existsSync(paths.plist)).toBe(false);
     expect(existsSync(paths.app)).toBe(false);
+    expect(existsSync(paths.helperPlist)).toBe(false);
+    expect(existsSync(paths.helper)).toBe(false);
     expect(existsSync(paths.database)).toBe(true);
     expect(
       stubs
         .launchctlCalls()
         .some((call) => /^bootout .*com\.k-bench\.server$/.test(call)),
+    ).toBe(true);
+    expect(
+      stubs
+        .launchctlCalls()
+        .some((call) => /^bootout .*com\.k-bench\.helper$/.test(call)),
     ).toBe(true);
     // The other service on 443 is left alone.
     expect(stubs.tailscaleWrites()).toEqual(["serve --https=8443 off"]);
@@ -446,6 +518,157 @@ describe("the packed k-bench command: uninstall with k-bench published on two po
       "serve --https=443 off",
       "serve --https=8443 off",
     ]);
+  });
+});
+
+const HELPER_LABEL = "com.k-bench.helper";
+const dataDirIn = (home: string) => join(home, "Library/Application Support/k-bench");
+
+/** A HOME whose Helper is installed, holding what the Helper itself records. */
+function homeWithHelper(
+  helper: { access?: object; tmuxPid?: number; version?: string } = {},
+) {
+  const home = packedTempDir();
+  const helperDir = join(dataDirIn(home), "helper");
+  mkdirSync(helperDir, { recursive: true });
+  cpSync(
+    join(pkg.packageDir, "dist/helper/k-bench.app"),
+    join(helperDir, "k-bench.app"),
+    {
+      recursive: true,
+    },
+  );
+  if (helper.version) {
+    const plist = join(helperDir, "k-bench.app/Contents/Info.plist");
+    execFileSync("plutil", [
+      "-replace",
+      "CFBundleVersion",
+      "-string",
+      helper.version,
+      plist,
+    ]);
+  }
+  if (helper.access) {
+    writeFileSync(join(helperDir, "access.json"), JSON.stringify(helper.access));
+  }
+  if (helper.tmuxPid) writeFileSync(join(helperDir, "tmux.pid"), `${helper.tmuxPid}\n`);
+  return { home, helperDir };
+}
+
+describe("the packed k-bench command: the Helper", () => {
+  const sessions = ["kb-1", "kb-2", "something-else"];
+  const killed = (stubs: Stubs) =>
+    stubs.tmuxCalls().filter((call) => call.includes("kill-server")).length;
+
+  it("ships it runnable and with its signature intact", () => {
+    const app = join(pkg.packageDir, "dist/helper/k-bench.app");
+    execFileSync("codesign", ["--verify", "--strict", app]);
+    const run = spawnSync(join(app, "Contents/MacOS/k-bench"), [], { encoding: "utf8" });
+    expect(run.stderr).toContain("usage");
+  });
+
+  describe("install --dry-run", () => {
+    const dryRun = (stubs: Stubs, home?: string) =>
+      runKBench(pkg, ["install", "--dry-run"], { stubs, home });
+
+    it("installs it when there is none, or one with another version", () => {
+      for (const home of [undefined, homeWithHelper({ version: "0" }).home]) {
+        const result = dryRun(new Stubs(), home);
+        expect(result.status, result.stderr).toBe(0);
+        expect(result.stdout).toMatch(/would: install the Helper/);
+        expect(result.stdout).toContain("click Allow");
+      }
+    });
+
+    it("keeps one of the same version, so the owner's access lasts", () => {
+      const { home } = homeWithHelper();
+      const result = dryRun(new Stubs({ launchctl: { loaded: true } }), home);
+      expect(result.status, result.stderr).toBe(0);
+      expect(result.stdout).toMatch(/keep the Helper/);
+      expect(result.stdout).not.toMatch(/install the Helper/);
+    });
+
+    it("says when running Sessions are still outside it, and leaves them running", () => {
+      const stubs = new Stubs({ tmuxServer: { pid: 71, sessions } });
+      const result = dryRun(stubs);
+      expect(result.status, result.stderr).toBe(0);
+      expect(result.stdout).toMatch(/2 running Sessions/);
+      expect(result.stdout).toContain("k-bench restart-sessions");
+      expect(killed(stubs)).toBe(0);
+    });
+
+    it("says so too when it would replace the Helper they run under", () => {
+      const { home } = homeWithHelper({ tmuxPid: 71, version: "0" });
+      const stubs = new Stubs({ tmuxServer: { pid: 71, sessions } });
+      expect(dryRun(stubs, home).stdout).toMatch(/2 running Sessions/);
+    });
+
+    it("says nothing about Sessions that already run under it", () => {
+      const { home } = homeWithHelper({ tmuxPid: 71 });
+      const stubs = new Stubs({
+        tmuxServer: { pid: 71, sessions },
+        launchctl: { loaded: true },
+      });
+      expect(dryRun(stubs, home).stdout).not.toContain("restart-sessions");
+    });
+  });
+
+  describe("restart-sessions", () => {
+    const run = (
+      options: {
+        input?: string;
+        args?: string[];
+        loaded?: boolean;
+        tmuxPid?: number;
+      } = {},
+    ) => {
+      const stubs = new Stubs({
+        tmuxServer: { pid: 71, sessions },
+        launchctl: { loaded: options.loaded ?? true },
+      });
+      const { home } = homeWithHelper({ tmuxPid: options.tmuxPid });
+      const result = runKBench(pkg, ["restart-sessions", ...(options.args ?? [])], {
+        stubs,
+        home,
+        input: options.input,
+      });
+      return { result, stubs };
+    };
+
+    it("says how many Sessions it will stop, and stops them once the owner agrees", () => {
+      const { result, stubs } = run({ input: "y\n" });
+      expect(result.status, result.stderr).toBe(0);
+      expect(result.stdout).toMatch(/2 running Sessions/);
+      expect(killed(stubs)).toBe(1);
+    });
+
+    it("stops nothing when the owner says no, or nothing", () => {
+      for (const input of ["n\n", "\n", ""]) {
+        const { result, stubs } = run({ input });
+        expect(result.status).not.toBe(0);
+        expect(killed(stubs)).toBe(0);
+      }
+    });
+
+    it("doesn't ask with --yes", () => {
+      const { result, stubs } = run({ args: ["--yes"] });
+      expect(result.status, result.stderr).toBe(0);
+      expect(killed(stubs)).toBe(1);
+    });
+
+    it("stops nothing when the Sessions already run under the Helper", () => {
+      const { result, stubs } = run({ tmuxPid: 71, input: "y\n" });
+      expect(result.status, result.stderr).toBe(0);
+      expect(result.stdout).toMatch(/already/);
+      expect(killed(stubs)).toBe(0);
+    });
+
+    it("stops nothing when the Helper isn't there to start them again", () => {
+      const { result, stubs } = run({ loaded: false, input: "y\n" });
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toContain("k-bench install");
+      expect(killed(stubs)).toBe(0);
+    });
   });
 });
 

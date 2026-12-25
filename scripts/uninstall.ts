@@ -1,7 +1,7 @@
 // `k-bench uninstall`: removes the Installed instance without the owner needing to know how
-// it was installed. By default it stops the LaunchAgent and removes it, removes k-bench's own
-// `tailscale serve` entry (on whichever port; every other entry stays) and deletes the app
-// folder, keeping the database and the `k-bench` tmux server, so running Sessions carry on
+// it was installed. By default it stops and removes the LaunchAgent and the Helper, removes
+// k-bench's own `tailscale serve` entry (on whichever port; every other entry stays) and
+// deletes the app folder, keeping the database and the `k-bench` tmux server, so running Sessions carry on
 // and a reinstall restores everything. `--purge` also deletes the data folder and the logs
 // and ends the tmux server, which ends every Session. `--dry-run` prints every step and
 // changes nothing. Each step says so when there is nothing for it to remove.
@@ -20,6 +20,7 @@ import {
   reporter,
   succeeds,
 } from "./command-lib.ts";
+import { HELPER_LABEL, helperPaths, removeHelper } from "./helper-lib.ts";
 import { findExecutable, resolveTailscaleCli } from "./install-lib.ts";
 import { findOwnEntries, readServeConfig, serveOffArgs } from "./tailscale-serve.ts";
 
@@ -80,6 +81,26 @@ export async function uninstall(argv: string[]): Promise<void> {
     );
   } else {
     say(`no LaunchAgent file at ${plistPath}: nothing to delete`);
+  }
+
+  // The Helper, which would start tmux again after a purge. Its tmux server carries on.
+  const helper = helperPaths(config.dataDir);
+  const helperLoaded = launchAgentLoaded(HELPER_LABEL);
+  if (helperLoaded || existsSync(helper.plist) || existsSync(helper.dir)) {
+    await step(
+      `stop and delete the Helper: ${helper.plist} and ${helper.dir} (macOS may ask about your folders again after a reinstall)`,
+      async () => {
+        try {
+          const tmux = findExecutable("tmux", pathDirs);
+          await removeHelper(config.dataDir, tmux ? { ...config, tmux } : undefined);
+        } catch (error) {
+          console.error(`k-bench uninstall: ${(error as Error).message}.`);
+          process.exit(1);
+        }
+      },
+    );
+  } else {
+    say("no Helper is installed: nothing to stop");
   }
 
   // 2. k-bench's own tailscale serve entry, on whichever port it is.

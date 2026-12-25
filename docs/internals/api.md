@@ -5,7 +5,7 @@ The contract between the server and its clients. The rules the owner sees are in
 ## Conventions
 
 - Every request and upgrade needs the login described in [Access](access.md). A request body must be `application/json` (415 otherwise).
-- A refusal answers `{error}`, a message for the owner: 404 for an unknown Workspace or Session, 409 for a conflict, 422 for anything else invalid.
+- A refusal answers `{error}`, a message for the owner: 404 for an unknown Workspace or Session, 409 for a conflict, 422 for anything else invalid. On the Installed instance, whatever starts a Session, or lists or makes a folder, answers 503 when no tmux server is running, since [only the Helper may start one](../adr/0012-sessions-get-folder-access-from-a-helper-app.md).
 - Every successful request that is not a `GET` answers with a `State-Revision` header. The client that made the change waits for an events snapshot whose `revision` is at least that number, and then sees its change. Revisions start again from 0 when the server restarts.
 
 ## The state

@@ -11,5 +11,5 @@ Sessions must outlive the web app, browser tabs, and server restarts, so the web
 ## Consequences
 
 - The browser terminal's scrollback stays empty, because tmux owns the screen. Scrolling and copying go through tmux mouse mode and OSC 52 clipboard passthrough, with shift-drag as a fallback that selects in the browser terminal directly.
-- The installed server runs as a launchd agent, and launchd by default kills a job's whole process group when the job stops. tmux must be started outside the server's process group, or the plist must set `AbandonProcessGroup`. Otherwise restarting k-bench kills every Session.
+- On the Installed instance the Helper, a launchd agent, starts tmux ([ADR 0012](0012-sessions-get-folder-access-from-a-helper-app.md)), and launchd by default kills a job's whole process group when the job stops. So its plist must set `AbandonProcessGroup`, or restarting the Helper kills every Session. The server's plist sets it too, for a tmux server that an earlier k-bench's server started.
 - Sessions start the user's login shell, so they get the full PATH even though launchd provides a bare environment.

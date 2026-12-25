@@ -269,6 +269,7 @@ export class TestInstance {
     this.config = {
       dataDir: join(this.root, "data"),
       tmuxSocket: testSocketName(),
+      helperStartsTmux: false,
       port: 0,
       allowedLogin: "owner@example.com",
       pickerRoot: this.root,

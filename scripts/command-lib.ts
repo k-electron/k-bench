@@ -4,8 +4,9 @@
 import { spawnSync } from "node:child_process";
 import { homedir } from "node:os";
 import { delimiter, join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 
-/** The LaunchAgent's label, as `k-bench install` loads it. */
+/** The server's LaunchAgent label, as `k-bench install` loads it. */
 export const LAUNCH_AGENT_LABEL = "com.k-bench.server";
 
 /** The file in the app folder that records what was installed (read by the server). */
@@ -21,8 +22,8 @@ export function logPath(): string {
   return join(homedir(), LOG_FILE_UNDER_HOME);
 }
 
-export function launchAgentPlistPath(): string {
-  return join(homedir(), "Library", "LaunchAgents", `${LAUNCH_AGENT_LABEL}.plist`);
+export function launchAgentPlistPath(label = LAUNCH_AGENT_LABEL): string {
+  return join(homedir(), "Library", "LaunchAgents", `${label}.plist`);
 }
 
 /** The app folder inside the Installed instance's data folder. */
@@ -35,6 +36,17 @@ export function launchdDomain(): string {
   return `gui/${process.getuid?.() ?? 501}`;
 }
 
+/** What every LaunchAgent has on its PATH, since launchd gives it almost nothing. */
+export const AGENT_PATH_DIRS = [
+  "/opt/homebrew/bin",
+  "/opt/homebrew/sbin",
+  "/usr/local/bin",
+  "/usr/bin",
+  "/bin",
+  "/usr/sbin",
+  "/sbin",
+];
+
 /** The directories on PATH. */
 export function pathDirs(env: NodeJS.ProcessEnv = process.env): string[] {
   return (env.PATH ?? "").split(delimiter).filter(Boolean);
@@ -46,8 +58,21 @@ export function succeeds(command: string, args: string[]): boolean {
 }
 
 /** Whether launchd has the LaunchAgent loaded. */
-export function launchAgentLoaded(): boolean {
-  return succeeds("launchctl", ["print", `${launchdDomain()}/${LAUNCH_AGENT_LABEL}`]);
+export function launchAgentLoaded(label = LAUNCH_AGENT_LABEL): boolean {
+  return succeeds("launchctl", ["print", `${launchdDomain()}/${label}`]);
+}
+
+/** Checks twice a second until `check` passes; false when it hasn't within `timeoutMs`. */
+export async function waitUntil(
+  check: () => Promise<boolean> | boolean,
+  timeoutMs = 20_000,
+): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs;
+  while (!(await check())) {
+    if (Date.now() >= deadline) return false;
+    await sleep(500);
+  }
+  return true;
 }
 
 /**

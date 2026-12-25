@@ -12,7 +12,8 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
+import { AGENT_PATH_DIRS } from "./command-lib.ts";
 
 /** Where the Tailscale macOS app keeps its command-line tool. */
 export const TAILSCALE_APP_CLI = "/Applications/Tailscale.app/Contents/MacOS/Tailscale";
@@ -99,15 +100,16 @@ function xml(text: string): string {
 export const SERVER_ENTRY = "dist/js/src/server/main.js";
 
 /**
- * The LaunchAgent for the Installed instance.
+ * A LaunchAgent of the Installed instance's: the server's, or the Helper's.
  * - `RunAtLoad` and `KeepAlive`: starts at login and after a crash.
- * - `AbandonProcessGroup`: when launchd stops the server it must not kill the rest of the
- *   job's process group, which is where tmux (and so every Session) may live (ADR-0001).
+ * - `AbandonProcessGroup`: when launchd stops the job it must not kill the rest of its
+ *   process group, which is where tmux (and so every Session) may live (ADR-0001).
  */
-export function buildLaunchAgentPlist(options: {
+function launchAgentPlist(options: {
   label: string;
-  nodePath: string;
-  appDir: string;
+  /** The program, by its absolute path, and its arguments. */
+  program: string[];
+  workingDirectory: string;
   logPath: string;
   env: Record<string, string>;
 }): string {
@@ -124,11 +126,10 @@ export function buildLaunchAgentPlist(options: {
   <string>${xml(options.label)}</string>
   <key>ProgramArguments</key>
   <array>
-    <string>${xml(options.nodePath)}</string>
-    <string>${xml(join(options.appDir, SERVER_ENTRY))}</string>
+${options.program.map((word) => `    <string>${xml(word)}</string>`).join("\n")}
   </array>
   <key>WorkingDirectory</key>
-  <string>${xml(options.appDir)}</string>
+  <string>${xml(options.workingDirectory)}</string>
   <key>EnvironmentVariables</key>
   <dict>
 ${env}
@@ -146,6 +147,46 @@ ${env}
 </dict>
 </plist>
 `;
+}
+
+/** The server's LaunchAgent: the installed copy, run by `nodePath` from the app folder. */
+export function serverLaunchAgentPlist(options: {
+  label: string;
+  nodePath: string;
+  appDir: string;
+  logPath: string;
+  env: Record<string, string>;
+}): string {
+  return launchAgentPlist({
+    ...options,
+    program: [options.nodePath, join(options.appDir, SERVER_ENTRY)],
+    workingDirectory: options.appDir,
+  });
+}
+
+/**
+ * The Helper's LaunchAgent (ADR-0012). Its PATH leaves out Node's folder, which a Node update
+ * can change: the Helper would then be restarted for nothing.
+ */
+export function helperLaunchAgentPlist(options: {
+  label: string;
+  /** The Helper app's program. */
+  executable: string;
+  tmux: string;
+  tmuxSocket: string;
+  /** Where it records what the commands read. */
+  stateDir: string;
+  home: string;
+  logPath: string;
+}): string {
+  const path = [...new Set([dirname(options.tmux), ...AGENT_PATH_DIRS])];
+  return launchAgentPlist({
+    label: options.label,
+    program: [options.executable, options.tmux, options.tmuxSocket, options.stateDir],
+    workingDirectory: options.home,
+    logPath: options.logPath,
+    env: { PATH: path.join(delimiter), HOME: options.home },
+  });
 }
 
 /**

@@ -1,6 +1,7 @@
 // `k-bench status`: a one-command health check of the Installed instance. Each check prints
 // as ok or FAIL, a failure with a one-line fix, and the exit status is non-zero when any
-// check failed. It only looks: it never changes the machine, the tailnet or the app.
+// check failed. A note is something to improve, with its fix, and never a failure. It only
+// looks: it never changes the machine, the tailnet or the app.
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -15,6 +16,14 @@ import {
   pathDirs as pathDirsOf,
 } from "./command-lib.ts";
 import {
+  describeSessions,
+  folderAccessProblems,
+  HELPER_LABEL,
+  readFolderAccess,
+  serverAnswers,
+  sessionsOutsideHelper,
+} from "./helper-lib.ts";
+import {
   findExecutable,
   parseTailscaleStatus,
   resolveTailscaleCli,
@@ -27,12 +36,20 @@ const LOGIN_HEADER = "Tailscale-User-Login";
 type Check =
   | { name: string; result: "ok"; detail?: string }
   | { name: string; result: "fail"; problem: string; fix: string }
-  | { name: string; result: "skip"; why: string };
+  | { name: string; result: "skip"; why: string }
+  /** Works, but not as well as it could: worth saying, and not a failure. */
+  | { name: string; result: "note"; problem: string; fix: string };
 
 const ok = (name: string, detail?: string): Check => ({ name, result: "ok", detail });
 const fail = (name: string, problem: string, fix: string): Check => ({
   name,
   result: "fail",
+  problem,
+  fix,
+});
+const note = (name: string, problem: string, fix: string): Check => ({
+  name,
+  result: "note",
   problem,
   fix,
 });
@@ -147,6 +164,7 @@ export async function status(argv: string[]): Promise<void> {
   const checks: Check[] = [];
 
   const tmux = findExecutable("tmux", pathDirs);
+  const instance = tmux ? { ...config, tmux } : undefined;
   checks.push(
     tmux
       ? ok("tmux is found", tmux)
@@ -213,7 +231,45 @@ export async function status(argv: string[]): Promise<void> {
         ),
   );
 
+  checks.push(
+    launchAgentLoaded(HELPER_LABEL)
+      ? ok("the Helper is loaded", HELPER_LABEL)
+      : fail(
+          "the Helper is loaded",
+          `${HELPER_LABEL} is not loaded in launchd, so Sessions may not start`,
+          "run `k-bench install` to install and load it",
+        ),
+  );
+
+  if (instance) {
+    checks.push(
+      serverAnswers(instance)
+        ? ok("tmux is running")
+        : fail(
+            "tmux is running",
+            "no tmux server answers, so no Session can start",
+            `run \`k-bench install\`, or look in ${LOG_HINT} for why the Helper couldn't start it`,
+          ),
+    );
+  } else {
+    checks.push(skip("tmux is running", "needs tmux"));
+  }
+
   checks.push(await checkServer(port, login));
+
+  for (const { problem, fix } of folderAccessProblems(readFolderAccess(config.dataDir))) {
+    checks.push(note("folder access", problem, fix));
+  }
+  const outside = instance ? sessionsOutsideHelper(instance) : 0;
+  if (outside > 0) {
+    checks.push(
+      note(
+        "folder access",
+        `${describeSessions(outside)} outside the Helper, so without its folder access`,
+        "run `k-bench restart-sessions`, which stops them, or log out of this Mac and in again",
+      ),
+    );
+  }
 
   // What the checks don't say: the version installed and where it is reachable.
   const version = installedVersion(appDir);
@@ -238,7 +294,8 @@ export async function status(argv: string[]): Promise<void> {
     } else if (check.result === "skip") {
       console.log(`  skip  ${check.name} (${check.why})`);
     } else {
-      console.log(`  FAIL  ${check.name}: ${check.problem}`);
+      const label = check.result === "note" ? "note" : "FAIL";
+      console.log(`  ${label}  ${check.name}: ${check.problem}`);
       console.log(`        fix: ${check.fix}`);
     }
   }
@@ -249,7 +306,8 @@ export async function status(argv: string[]): Promise<void> {
 
   const failed = checks.filter((check) => check.result === "fail").length;
   if (failed > 0) {
-    console.log(`${failed} of ${checks.length} checks failed.`);
+    const checked = checks.filter((check) => check.result !== "note").length;
+    console.log(`${failed} of ${checked} checks failed.`);
     process.exit(1);
   }
   console.log("All checks passed.");

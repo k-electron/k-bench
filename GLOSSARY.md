@@ -145,3 +145,7 @@ _Avoid_: prod, production
 **Dev instance**:
 A copy of k-bench run from the repo while developing it, fully separate from the Installed instance, so restarting it never touches the Sessions the owner is working in.
 _Avoid_: local, staging
+
+**Helper**:
+The small app on the Host that the Installed instance's Sessions run under. The owner allows it, once, into the folders macOS protects, such as Documents, and every Session and the folder picker then share that access.
+_Avoid_: daemon, launcher, agent

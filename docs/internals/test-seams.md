@@ -20,6 +20,16 @@ Tests live in `test/`; the harness is in `test/harness/`.
 - `tmux.ts` reaches a test instance's tmux server directly: it kills it (a Host reboot), plants a tmux session the store does not know, lists the sessions and running clients, types into a Session with no terminal attached (how a test rings a Bell nobody watches) and counts the clients attached to a Session. It refuses any socket not named `kb-test-*`.
 - `attachments.ts` boots the `Attachments` module over a running Session, with a `RecordingViewer` and a Session lookup the test can hold pending, for the terminal-lifecycle races the WebSocket can't time.
 
+### The real Helper
+
+Test instances have no Helper: their server starts tmux itself, as the Dev instance's does. `createTestInstance({ helperStartsTmux: true })` makes one that may not, like the Installed instance, and `new TestHelper(socket)` (`test/harness/helper.ts`) is the real Helper for its socket, compiled once per test process, so these tests need `clang`. Hand it to `instance.stopOnDispose()`.
+
+- Its `HOME` is always a throwaway folder. With yours, it would open your real Documents and macOS would ask you about it. A test makes a folder "protected" there with `chmod`, which stands in for macOS refusing.
+- `start()`, `crash()` and `signal()` drive it as launchd and an install would. `serverUp()` waits for its tmux server, and `access()` and `tmuxPid()` read [what it records](packaging.md#the-helper).
+- It refuses any socket not named `kb-test-*`.
+
+What macOS itself decides, such as its questions and how long an answer lasts, is on the [manual checklist](install-verification.md#the-helper-and-folder-access).
+
 ### The fake Claude Code
 
 No test runs the real Claude Code. The stand-in is `test/harness/fake-claude.sh`, a plain `sh` script, since the CI runner's shell is bash 3.2. `createTestInstance()` copies it, with its own `conversations` folder beside it, into the instance's temp folder and points the instance's `claudeProgram` at it. The tmux server's environment is not the test's, so the stub is configured by where it lives, not by environment variables. Pass `createTestInstance({ claudeProgram })` to test a program that is missing. The instance's `claudeUserSettingsDir`, where Claude Sessions look for the owner's user-level status line, is a hidden folder of the instance that doesn't exist until a test writes settings there, so no test reads your real `~/.claude`.
@@ -73,7 +83,10 @@ Specs live in `e2e/`.
   - `tmux: false`, `tailscale: false` or `launchctl: false` leave that program off PATH. A Mac with the Tailscale app still has its CLI inside `/Applications/Tailscale.app`, which the commands also find. `nodeVersion` stands in for an older Node.
   - `tailscale` answers `status --json` and `serve status --json` from files: set them with `new Stubs({ tailscale: { status, serveStatus } })`, or later with `stubs.setStatus()` and `stubs.setServeStatus()`. The defaults are a logged-in node and an empty serve configuration. Any other `tailscale` invocation is a change to the tailnet and is recorded in `stubs.tailscaleWrites()`, which is how a test checks that a dry run, or a refusal, changed nothing.
   - `serveStatusOf([443, "http://127.0.0.1:3000"], ...)` builds a serve configuration in the shape Tailscale prints. The stub doesn't apply writes to it, so a test sets up the configuration it needs.
-  - `launchctl: { loaded: true }` makes `launchctl print` succeed. `stubs.launchctlCalls()` and `stubs.tmuxCalls()` record every call; the stub `tmux` always succeeds.
+  - `launchctl: { loaded: true }` makes `launchctl print` succeed, and a list of labels makes it succeed only for those, so a test can have the server loaded and not the Helper. A label is no longer loaded after its `bootout`.
+  - `tmuxServer: { pid, sessions }` is the tmux server the stub `tmux` answers for, until `kill-server`. Without it, every `tmux` call fails as it does with no server running.
+  - `stubs.launchctlCalls()` and `stubs.tmuxCalls()` record every call.
+  - `runKBench`'s `input` is what the owner types at a question, nothing by default.
 - `startPackedServer(pkg, login)` (`packed-server.ts`) starts the packed package's real server on a free port with a throwaway data folder and tmux socket, admitting only `login`. The `k-bench status` tests point the command at it with `K_BENCH_STATUS_PORT`, and give it a `HOME` holding a fake `Library/Application Support/k-bench/app/build-info.json`. Stop the server in an `afterEach`.
 - To add a case, add a test to `test/packed-command.test.ts`, build the `Stubs` it needs, and assert on the exit status, the output, the files left in `result.home` and the recorded calls. If a command needs a new stub behaviour, add an option to `Stubs` rather than writing a one-off script in the test.
 

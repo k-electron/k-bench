@@ -1,16 +1,17 @@
 import { randomUUID } from "node:crypto";
-import { mkdirSync, statSync } from "node:fs";
+import { statSync } from "node:fs";
 import { basename, dirname, resolve } from "node:path";
 import { DEFAULT_LAUNCH_OPTIONS, type LaunchOptions } from "../shared/launch-options.ts";
 import { sessionsByRole } from "../shared/session-roles.ts";
 import type { RightPaneState, SessionRole, State } from "../shared/state-protocol.ts";
 import type { TranscriptPage } from "../shared/transcript-protocol.ts";
+import { type FolderAccess, listDirectories } from "./directories.ts";
 import { availableName } from "./naming.ts";
 import { Reconciler } from "./reconciler.ts";
 import type { ProgramSession, SessionProgram } from "./session-program.ts";
 import { ACTIVITY_PANE_OPTIONS, type ClaudeSessionStates } from "./session-states.ts";
 import type { Store } from "./store.ts";
-import type { TmuxDriver } from "./tmux.ts";
+import { NoTmuxServerError, type TmuxDriver } from "./tmux.ts";
 import { readTranscriptPage } from "./transcript.ts";
 
 /**
@@ -79,7 +80,7 @@ function mkdirFailure(error: unknown): string {
  * Makes `folder` and any missing folders above it, from the top down. A failure names the
  * folder that couldn't be made; the folders made before it stay.
  */
-function makeFolders(folder: string): void {
+async function makeFolders(access: FolderAccess, folder: string): Promise<void> {
   const missing: string[] = [];
   for (
     let path = folder;
@@ -90,8 +91,9 @@ function makeFolders(folder: string): void {
   }
   for (const path of missing) {
     try {
-      mkdirSync(path);
+      await access.make(path);
     } catch (error) {
+      if (error instanceof NoTmuxServerError) throw error;
       throw new ServiceError(
         "invalid",
         `Couldn't make the folder ${path}: ${mkdirFailure(error)}`,
@@ -106,6 +108,7 @@ export class Service {
   private readonly tmux: TmuxDriver;
   private readonly program: SessionProgram;
   private readonly states: ClaudeSessionStates;
+  private readonly folders: FolderAccess;
   private sessionCreations: Promise<unknown> = Promise.resolve();
   private readonly reconciler: Reconciler;
   private readonly restarts = new Map<string, Promise<void>>();
@@ -115,11 +118,13 @@ export class Service {
     tmux: TmuxDriver,
     program: SessionProgram,
     states: ClaudeSessionStates,
+    folders: FolderAccess,
   ) {
     this.store = store;
     this.tmux = tmux;
     this.program = program;
     this.states = states;
+    this.folders = folders;
     this.reconciler = new Reconciler(store, tmux);
   }
 
@@ -135,17 +140,24 @@ export class Service {
    * With `createMissingFolders`, a folder that doesn't exist yet is made (with any missing
    * folders above it) once every other check has passed; without it, it is refused.
    */
-  createWorkspace(input: {
+  async createWorkspace(input: {
     name?: string;
     folder: string;
     createMissingFolders?: boolean;
   }) {
     const folder = resolve(input.folder);
     if (!input.createMissingFolders) assertDirectory(folder);
-    this.assertFolderFree(folder);
     const explicit = input.name?.trim();
-    if (explicit) this.assertWorkspaceNameFree(explicit);
-    if (input.createMissingFolders) makeFolders(folder);
+    const assertFree = () => {
+      this.assertFolderFree(folder);
+      if (explicit) this.assertWorkspaceNameFree(explicit);
+    };
+    assertFree();
+    if (input.createMissingFolders) {
+      await makeFolders(this.folders, folder);
+      // Another request may have taken the folder or the name meanwhile.
+      assertFree();
+    }
     const name = explicit || availableName(basename(folder), this.workspaceNames());
     // The Prime and Worker are recorded with the Workspace and started only when asked to.
     const { id } = this.store.transaction(() => {
@@ -162,6 +174,11 @@ export class Service {
       return workspace;
     });
     return { id, name, folder };
+  }
+
+  /** A folder's subfolders, for the folder picker. */
+  listDirectories(path: string, options: { hidden?: boolean }) {
+    return listDirectories(this.folders, path, options);
   }
 
   /**
@@ -200,7 +217,9 @@ export class Service {
       update.folder = folder;
     }
     if (update.folder !== undefined && changes.createMissingFolders) {
-      makeFolders(update.folder);
+      await makeFolders(this.folders, update.folder);
+      this.assertFolderFree(update.folder, id);
+      if (update.name) this.assertWorkspaceNameFree(update.name, id);
     }
     this.store.updateWorkspace(id, update);
     if (update.folder !== undefined && this.openWorkspaceId() === id) {
