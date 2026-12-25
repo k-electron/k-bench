@@ -6,6 +6,10 @@ Add notes under Unreleased as you change things. `pnpm release <version>` moves 
 
 ## [Unreleased]
 
+### Fixed
+
+- k-bench no longer runs out of terminals after weeks without a restart. Each time a browser opened a Session or reconnected to one, the server kept hold of one of the few hundred terminals macOS has for every app together.
+
 ## [0.12.0] - 2026-12-24
 
 ### Added
