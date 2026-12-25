@@ -6,6 +6,7 @@ k-bench is a web app, reachable only on the owner's tailnet, that runs persisten
 
 - macOS, Node 26 or later, pnpm
 - tmux (`brew install tmux`)
+- Apple's command line tools (`xcode-select --install`), to build the Helper
 - Tailscale, set up as in [Setup](docs/guide/setup.md#1-set-up-tailscale), to install k-bench or publish the Dev instance on the tailnet
 
 Then, in your checkout:
@@ -31,6 +32,8 @@ k-bench runs as one of two fully separate instances, so that working on it never
 
 Neither touches the other: installing never touches the Dev instance's data or socket, and `pnpm dev` and `pnpm test` never touch the Installed instance's.
 
+Only the Installed instance has a [Helper](docs/internals/packaging.md#the-helper). The Dev instance's server starts tmux itself, so its Sessions have the folder access of the app you ran `pnpm dev` in, such as Terminal.
+
 ### Running the Dev instance
 
 The access guard refuses requests without the right `Tailscale-User-Login`, so run `pnpm dev` with `K_BENCH_ALLOWED_LOGIN` set. Vite's proxy then adds that header to `/api` requests, standing in for `tailscale serve`.
@@ -54,9 +57,10 @@ This publishes the Dev server itself (127.0.0.1:7690), not Vite, so the same log
 ```sh
 pnpm dev          # the Dev instance: the server in watch mode, plus Vite on :5173, which proxies /api
 pnpm dev:serve    # publish the Dev instance on the tailnet (see Running the Dev instance)
-pnpm build        # production build: the front end into dist/web, the server and the `k-bench` command into dist/js
+pnpm build        # production build: the front end into dist/web, the server and the `k-bench` command into dist/js, the Helper into dist/helper
 pnpm build:web    # just the front end (Vite)
 pnpm build:server # just the compiled server and command (tsc -p tsconfig.build.json)
+pnpm build:helper # just the Helper (clang)
 pnpm start        # the server alone, from the TypeScript source; serves dist/web when it exists
 pnpm install-app  # build and install the Installed instance from this checkout; --dry-run to preview
 pnpm release <version> # maintainers: open a release pull request; --dry-run to preview
@@ -83,7 +87,7 @@ pnpm check        # lint + typecheck + test
 ## Checks and CI
 
 - Every commit runs Biome on the staged files and the typecheck (`.githooks/pre-commit`).
-- `pnpm check` runs the Vitest suite, which builds and packs the package for the Seam 3 tests, so it needs the network, tmux, and `pnpm` and `npm` on PATH.
+- `pnpm check` runs the Vitest suite, which builds and packs the package for the Seam 3 tests, so it needs the network, tmux, `clang`, and `pnpm` and `npm` on PATH.
 - CI (`.github/workflows/ci.yml`, macOS) runs `pnpm check` and `pnpm test:e2e` on every push to `main` and every pull request.
 - OSV-Scanner (`.github/workflows/osv-scanner.yml`) checks `pnpm-lock.yaml`, dev dependencies included, against known vulnerabilities. On a pull request it fails only if the pull request introduces one compared with its base. On every push to `main`, weekly and on manual runs it scans the whole lockfile and never fails. Findings from both appear under Security → Code scanning.
 - How to write tests is in [Testing](docs/testing.md), and the harnesses are in [Test seams](docs/internals/test-seams.md).
@@ -113,7 +117,7 @@ pnpm install-app
 
 ## Packaging
 
-The npm package ships compiled JavaScript and the built front end, and only the release workflow publishes it: never run `npm publish` yourself. [Packaging and the install](docs/internals/packaging.md) has the details, and [Install verification](docs/internals/install-verification.md) covers trying the packed package by hand.
+The npm package ships compiled JavaScript, the built front end and the built Helper, and only the release workflow publishes it: never run `npm publish` yourself. [Packaging and the install](docs/internals/packaging.md) has the details, and [Install verification](docs/internals/install-verification.md) covers trying the packed package by hand.
 
 ## The UI: shadcn/ui first
 
@@ -157,7 +161,7 @@ Where things live:
 - Keep the change focused, and use the glossary's terms in code, docs and commit messages.
 - Run `pnpm check` and `pnpm test:e2e` before you push. CI runs both on every pull request, and a pull request needs them green.
 - Add or change tests as [Testing](docs/testing.md) describes: few, outcome-level, and able to fail.
-- If you change the installer or the packaging, run through [Install verification](docs/internals/install-verification.md) by hand, since automated tests cover only its pure parts and the packed command's dry run.
+- If you change the installer, the packaging or the Helper, run through [Install verification](docs/internals/install-verification.md) by hand, since automated tests cover only its pure parts and the packed command's dry run.
 - Machine-local files (runtime data, logs, `.env*`, build output, editor and agent state) stay out of git. If your change introduces a new kind, update `.gitignore` in the same change.
 - Never put a real hostname, tailnet name, login, email or personal path in a commit, issue, pull request or doc. Use placeholders such as `<your-host>.<tailnet>.ts.net`, `you@example.com` and `~/code/...`.
 - Report security problems privately, not in a pull request or issue: see [SECURITY.md](SECURITY.md).

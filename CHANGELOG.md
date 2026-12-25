@@ -6,6 +6,14 @@ Add notes under Unreleased as you change things. `pnpm release <version>` moves 
 
 ## [Unreleased]
 
+### Added
+
+- Every Session and the folder picker can now use Documents, Desktop, Downloads and iCloud Drive once you allow the new Helper: `k-bench install` sets it up, and macOS asks about each folder on the Host's own screen. Sessions already running keep running without that access until you log out, restart the Mac or run the new `k-bench restart-sessions`.
+
+### Fixed
+
+- Updating Node no longer takes away your Sessions' access to the folders macOS protects, such as Documents.
+
 ## [0.11.1] - 2026-12-08
 
 ### Fixed

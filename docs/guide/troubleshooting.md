@@ -9,7 +9,11 @@ Start with `k-bench status`. It only looks: it never changes your Mac, your tail
 | Tailscale is logged in              | Open the Tailscale app and sign in or turn it on (or run `tailscale up`).                                                                                                                              |
 | HTTPS certificates are available    | Turn on HTTPS Certificates in the [Tailscale admin console](https://login.tailscale.com/admin/dns). See [Setup](setup.md#1-set-up-tailscale).                                                          |
 | the LaunchAgent is loaded           | Run `k-bench install`.                                                                                                                                                                                 |
+| the Helper is loaded                | Run `k-bench install`. Until then, Sessions may not start.                                                                                                                                             |
+| tmux is running                     | Run `k-bench install`. If it still fails, look in [the log](#where-the-logs-are) for why the Helper could not start tmux.                                                                              |
 | the server answers its health check | Look in [the log](#where-the-logs-are), then run `k-bench install`. If the message says the server refused your login, see "A 403" below. If it says something else answered, see "The port is taken". |
+
+A line that says `note` isn't a failure: k-bench works, but some of your folders are out of reach. It means that macOS keeps your Sessions out of a folder, that macOS is still waiting for your answer, or that some Sessions are running outside the Helper. [A Session can't open Documents](#a-session-cant-open-documents) covers all three.
 
 If you report a problem, the output of `k-bench status` helps a lot. It contains your tailnet login, your Mac's tailnet name and your URL, so replace those with placeholders such as `you@example.com` and `<your-host>.<tailnet>.ts.net` before you paste it anywhere public.
 
@@ -39,9 +43,19 @@ There are two ports, and the fix differs.
 
 Starting or restarting a Session says "Folder does not exist" when its Workspace is [Missing](using-k-bench.md#missing): its folder was moved, renamed or deleted. [Missing](using-k-bench.md#missing) says how to fix it.
 
+## A Session can't open Documents
+
+macOS protects Documents, Desktop, Downloads and iCloud Drive. A program in a Session that it keeps out usually says "Operation not permitted", and the folder picker says "Cannot read folder". Run `k-bench status`, and look for a `note`:
+
+- **macOS is waiting for an answer.** Click **Allow** on the Host's own screen.
+- **macOS keeps your Sessions out of the folder.** On the Host, open System Settings > Privacy & Security > Files & Folders and turn the folder on under k-bench. Then run `k-bench install`, which checks again.
+- **Sessions started before the Helper.** They are still running outside it: [Updating](setup.md#3-updating) says how to move them.
+
+Other apps' private data stays closed to Sessions. You can open it by adding the Helper, `~/Library/Application Support/k-bench/helper/k-bench.app`, to Full Disk Access by hand, in the same part of System Settings. Think twice: that opens your Mail, Messages and Safari data to everything that runs in a Session, Claude Code included.
+
 ## Every Session says Stopped
 
-After you log out of your Mac or restart it, that is expected: see [Stopped Sessions](using-k-bench.md#stopped-sessions). If you did neither and every Session is Stopped, tmux, which holds the Sessions' programs, was stopped, so run `k-bench status` and look in [the log](#where-the-logs-are).
+After you log out of your Mac, restart it or run `k-bench restart-sessions`, that is expected: see [Stopped Sessions](using-k-bench.md#stopped-sessions). If you did none of these and every Session is Stopped, tmux, which holds the Sessions' programs, was stopped, so run `k-bench status` and look in [the log](#where-the-logs-are).
 
 ## A Session never shows a Bell
 

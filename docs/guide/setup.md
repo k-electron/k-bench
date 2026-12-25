@@ -35,6 +35,8 @@ k-bench install
 
 Open that URL in a browser on any of your machines on the tailnet, signed in with the same login. Your data lives in `~/Library/Application Support/k-bench/`, and k-bench's log is `~/Library/Logs/k-bench/k-bench.log`.
 
+The first install also makes macOS ask you some questions: see [Folder access](#folder-access).
+
 To see every step before anything happens, run:
 
 ```sh
@@ -44,6 +46,14 @@ k-bench install --dry-run
 A dry run prints each step with `would:` in front and changes nothing. It still checks tmux, Tailscale and the HTTPS port, so it also warns you about the port conflict below.
 
 Then run `k-bench status`: it should say `All checks passed.`
+
+### Folder access
+
+macOS lets a program into some of your folders, such as Documents, only once you allow it. Your Sessions and the folder picker share one answer, because they run under a small app, the [Helper](../../GLOSSARY.md), which `k-bench install` sets up.
+
+macOS asks on the Host's own screen, so be there for the first install. It asks one question each for Documents, Desktop, Downloads and, if you use it, iCloud Drive. Click **Allow** for each. Declining is fine: it only keeps your Sessions out of that folder, and you can [allow it later](troubleshooting.md#a-session-cant-open-documents).
+
+`k-bench install` waits up to two minutes for your answers, then carries on. k-bench works meanwhile, without the folders you haven't allowed yet.
 
 ### If the HTTPS port is already taken
 
@@ -78,6 +88,8 @@ Running `k-bench install` again over k-bench's own earlier install is not a conf
 | `k-bench install --https-port <n>`    | Publish on HTTPS port `n` instead of 443.                                               |
 | `k-bench install --force`             | Replace whatever else is published on that port.                                        |
 | `k-bench status`                      | Check that everything is set up and healthy. See [Troubleshooting](troubleshooting.md). |
+| `k-bench restart-sessions`            | Stop the Sessions outside the Helper, after asking. See [Updating](#3-updating).        |
+| `k-bench restart-sessions --yes`      | The same, without asking.                                                               |
 | `k-bench uninstall`                   | Remove the service. See below.                                                          |
 | `k-bench --version`, `k-bench --help` | Print the version of the npm package, or the usage.                                     |
 
@@ -94,6 +106,10 @@ The first upgrades the npm package, and the second installs it as the running se
 
 Every Session keeps running through an update, and open browser tabs reconnect on their own, so there is nothing to reload. `k-bench status` shows the installed version, and the [CHANGELOG](../../CHANGELOG.md) says what changed.
 
+[Folder access](#folder-access) lasts through updates of k-bench, Node and tmux. The exception is a release that changes the Helper itself: macOS then asks again, and the CHANGELOG says so.
+
+**Updating from a version without the Helper.** Sessions that are running keep running, but outside the Helper, so they don't have its folder access, and nor does the folder picker. That lasts until you log out, restart the Mac or run `k-bench restart-sessions`, which asks first and then stops them. Either way, they become [Stopped Sessions](using-k-bench.md#stopped-sessions) that you start again. The same goes for Sessions that are running when a release changes the Helper, or when you uninstall k-bench and install it again.
+
 ## 4. Uninstalling
 
 ```sh
@@ -101,7 +117,7 @@ k-bench uninstall --dry-run   # shows what it would do, changes nothing
 k-bench uninstall
 ```
 
-`k-bench uninstall` removes the service and keeps your data: every Workspace and Session is still listed, Sessions that are running carry on until you end them or restart the Mac, and the logs stay. Run `k-bench install` again and k-bench is back as it was. [Packaging and the install](../internals/packaging.md#k-bench-uninstall) says what it removes, step by step.
+`k-bench uninstall` removes the service and the Helper, and keeps your data: every Workspace and Session is still listed, Sessions that are running carry on until you end them or restart the Mac, and the logs stay. Run `k-bench install` again and k-bench is back as it was, though macOS may ask about your folders again. [Packaging and the install](../internals/packaging.md#k-bench-uninstall) says what it removes, step by step.
 
 To remove everything, including your data:
 

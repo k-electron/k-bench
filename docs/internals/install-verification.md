@@ -16,6 +16,22 @@ Create a couple of Sessions first, then:
 8. Every install ends by printing the URL, and opening it works. On port 443 the URL has no port; after `--https-port 8443` it ends `:8443/`.
 9. `k-bench status` after an install: every check shows `ok`, the exit status is 0, and it prints the installed version (the one in `app/build-info.json`) and the same URL the install printed. Then break one thing at a time and check that the matching line shows `FAIL` with a fix and the exit status is non-zero: `launchctl bootout gui/$(id -u)/com.k-bench.server` (LaunchAgent not loaded, server not answering; `k-bench install` brings it back), and a tmux missing from PATH (`PATH=/usr/bin:/bin k-bench status`, if tmux lives elsewhere). The Tailscale checks can only be seen failing with Tailscale logged out or turned off, so do that on a Host where you can afford it.
 
+### The Helper and folder access
+
+Only macOS can show these. The first item needs a Host, or a macOS user account, that has never had the Helper. To see folder access in any item, run `ls ~/Documents` in a Session and open Documents in the folder picker: both work, or neither does.
+
+1. The first `k-bench install` makes macOS ask on the Host's screen, in k-bench's name, once each for Documents, Desktop, Downloads and, if it is used, iCloud Drive. Allow all but one: the install names the allowed ones and the refused one, and finishes. `k-bench status` shows a `note` for the refused one and still exits 0.
+2. Turn the refused folder on in System Settings > Privacy & Security > Files & Folders, then run `k-bench install`: it now lists every folder as allowed, and a Session can open that one.
+3. Leave the questions unanswered during a first install: it carries on after two minutes, k-bench opens at its URL, and `k-bench status` notes that macOS is waiting. Answering then clears the note.
+4. Access survives, with no new question, each of: `k-bench install` again, an install of a different build with the same `CFBundleVersion`, `brew upgrade node` (or `brew reinstall node`) followed by a `launchctl kickstart -k` of the server, a logout and a reboot. After the last two, a Session started as soon as k-bench opens starts too.
+5. The pending switch, on a disposable instance: with nothing installed, install 0.11.1, the last release without the Helper, start two Sessions, then install this version. Both Sessions are still running, the install and `k-bench status` say they are outside the Helper, and `~/Library/Application Support/k-bench/helper/tmux.pid` doesn't exist.
+6. From there, run `k-bench restart-sessions` in Terminal. Answering no stops nothing. Answering yes stops every Session, opening the Workspace starts its Prime and Worker, and `tmux -L k-bench display-message -p '#{pid}'` prints what `tmux.pid` holds. A second run says there is nothing to do.
+7. Repeat items 5 and 6, running `k-bench restart-sessions` inside one of the Sessions: that Session ends too, and k-bench can still start Sessions afterwards.
+8. `launchctl bootout gui/$(id -u)/com.k-bench.helper` leaves every Session running, and `k-bench status` fails "the Helper is loaded". `k-bench install` brings it back, with no new question.
+9. After raising `CFBundleVersion` in `helper/Info.plist`, in a throwaway change, `pnpm install-app` replaces the Helper, macOS asks again and the running Sessions are reported as outside it.
+
+Removing the Helper is under [Uninstall and purge](#uninstall-and-purge).
+
 ### Port conflicts
 
 Use `tailscale serve status` to look before and after each item. These touch your real `tailscale serve` setup, so only do them on a Host where you can afford to lose and recreate a throwaway entry (for example `tailscale serve --bg --https=8443 http://127.0.0.1:3000`, removed afterwards with `tailscale serve --https=8443 off`).
@@ -44,8 +60,8 @@ The checklist above holds for both routes. Check the npm route too whenever pack
 
 1. `k-bench uninstall --dry-run` prints every step and changes nothing: the LaunchAgent still loads, `tailscale serve status` and the app folder are unchanged. It says what it would keep (the data folder and the `k-bench` tmux server) and `k-bench uninstall --purge --dry-run` says it would delete the data and end every Session. It also works, and says "nothing to ..." for each missing piece, when k-bench is not installed (run it again after item 3, and after item 6).
 2. With another service on a different port (for example `tailscale serve --bg --https=8444 http://127.0.0.1:3000`, a throwaway entry removed afterwards with `tailscale serve --https=8444 off`) beside k-bench's, the dry run names only k-bench's own entry for removal, and says it leaves the other alone.
-3. With a few Sessions running, `k-bench uninstall`: the LaunchAgent is gone (`launchctl print` fails, the plist is deleted, it does not come back at next login), k-bench's `tailscale serve` entry is gone and the other entry still serves, the `app` folder is gone, and `~/Library/Application Support/k-bench/` still holds the database. The Sessions are still running (`tmux -L k-bench list-sessions`), and the output lists what was kept.
-4. `k-bench install` afterwards restores k-bench with every Workspace listed and the Sessions that kept running still running.
+3. With a few Sessions running, `k-bench uninstall`: the LaunchAgent is gone (`launchctl print` fails, the plist is deleted, it does not come back at next login), and so are the Helper's (`com.k-bench.helper`) and the `helper` folder, k-bench's `tailscale serve` entry is gone and the other entry still serves, the `app` folder is gone, and `~/Library/Application Support/k-bench/` still holds the database. The Sessions are still running (`tmux -L k-bench list-sessions`), and the output lists what was kept.
+4. `k-bench install` afterwards restores k-bench with every Workspace listed and the Sessions that kept running still running. They are outside the new Helper, and `k-bench status` says so.
 5. Run item 3 again with k-bench already uninstalled: it exits 0 and each step says there is nothing to remove.
 6. Purge, only on a disposable instance (see the warning): `k-bench uninstall --purge` also deletes `~/Library/Application Support/k-bench/` and `~/Library/Logs/k-bench/` and ends the tmux server (`tmux -L k-bench list-sessions` finds no server). The output says plainly that the data is deleted and every Session ended. A `k-bench install` after it starts from an empty database.
 7. Uninstall was run while Tailscale is not running: the other steps still happen, the error names the serve entry that was not removed, and the exit status is non-zero.
