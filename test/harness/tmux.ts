@@ -36,6 +36,11 @@ export function killTmuxServer(socket: string): void {
   tmux(socket, "kill-server");
 }
 
+/** The process ID of the tmux server on the socket. Throws when there is none. */
+export function tmuxServerPid(socket: string): string {
+  return tmux(socket, "-N", "display-message", "-p", "#{pid}");
+}
+
 /** Starts a tmux session named `name` on the socket, with no store record anywhere. */
 export function plantTmuxSession(socket: string, name: string): void {
   tmux(socket, "new-session", "-d", "-s", name);

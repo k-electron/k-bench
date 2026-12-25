@@ -7,6 +7,11 @@ export interface InstanceConfig {
   dataDir: string;
   /** tmux socket name (`tmux -L <name>`). */
   tmuxSocket: string;
+  /**
+   * Whether the Helper starts the tmux server, so this one never may (ADR-0012). Without it,
+   * the first Session starts tmux.
+   */
+  helperStartsTmux: boolean;
   /** Port to listen on, always bound to 127.0.0.1. 0 picks a free port. */
   port: number;
   /** The only tailnet login allowed in. */
@@ -36,11 +41,13 @@ const PRESETS = {
   installed: {
     dataDir: join(homedir(), "Library", "Application Support", "k-bench"),
     tmuxSocket: "k-bench",
+    helperStartsTmux: true,
     port: 7680,
   },
   dev: {
     dataDir: resolve(".data"),
     tmuxSocket: "k-bench-dev",
+    helperStartsTmux: false,
     port: 7690,
   },
 } as const;
@@ -72,6 +79,7 @@ export function resolveConfig(
   return {
     dataDir: resolve(env.K_BENCH_DATA_DIR ?? preset.dataDir),
     tmuxSocket: env.K_BENCH_TMUX_SOCKET ?? preset.tmuxSocket,
+    helperStartsTmux: preset.helperStartsTmux,
     port: parsePort(env.K_BENCH_PORT) ?? preset.port,
     allowedLogin: env.K_BENCH_ALLOWED_LOGIN ?? "",
     pickerRoot: resolve(env.K_BENCH_PICKER_ROOT ?? homedir()),

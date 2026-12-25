@@ -6,9 +6,10 @@ import {
   type LaunchOptions,
 } from "../shared/launch-options.ts";
 import { REVISION_HEADER } from "../shared/state-protocol.ts";
-import { DirectoryError, listDirectories } from "./directories.ts";
+import { DirectoryError } from "./directories.ts";
 import { type Service, ServiceError } from "./service.ts";
 import { mountStatic } from "./static.ts";
+import { NoTmuxServerError } from "./tmux.ts";
 
 /**
  * The JSON object in a request body ({} when there is none). A body must be declared
@@ -92,6 +93,9 @@ export function createApp(
         error.kind === "not_found" ? 404 : error.kind === "conflict" ? 409 : 422;
       return c.json({ ...error.details, error: error.message }, status);
     }
+    if (error instanceof NoTmuxServerError) {
+      return c.json({ error: error.message }, 503);
+    }
     console.error(error);
     return c.json({ error: "Internal error" }, 500);
   });
@@ -112,12 +116,12 @@ export function createApp(
 
   // The folder picker. Without a path it lists where the picker opens; every answer names
   // the picker root (Home), which the picker shows among its Places.
-  app.get("/api/directories", (c) => {
+  app.get("/api/directories", async (c) => {
     const root = options.pickerRoot;
     const path = c.req.query("path") || service.pickerStart(root);
     try {
       const hidden = c.req.query("hidden") === "1";
-      return c.json({ ...listDirectories(path, { hidden }), root });
+      return c.json({ ...(await service.listDirectories(path, { hidden })), root });
     } catch (error) {
       if (error instanceof DirectoryError) {
         throw new ServiceError("invalid", error.message);
@@ -130,7 +134,7 @@ export function createApp(
     const body = await jsonBody(c.req.raw);
     const folder = optionalString(body.folder);
     if (!folder) throw new ServiceError("invalid", "folder is required");
-    const workspace = service.createWorkspace({
+    const workspace = await service.createWorkspace({
       folder,
       name: optionalString(body.name),
       createMissingFolders: body.createMissingFolders === true,

@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key>
+  <string>com.k-bench.helper</string>
+  <key>CFBundleName</key>
+  <string>k-bench</string>
+  <key>CFBundleDisplayName</key>
+  <string>k-bench</string>
+  <key>CFBundleExecutable</key>
+  <string>k-bench</string>
+  <key>CFBundlePackageType</key>
+  <string>APPL</string>
+  <!-- Decides whether an install replaces the owner's Helper: see helper.c. -->
+  <key>CFBundleVersion</key>
+  <string>1</string>
+  <key>LSMinimumSystemVersion</key>
+  <string>13.0</string>
+  <key>LSUIElement</key>
+  <true/>
+  <key>NSDocumentsFolderUsageDescription</key>
+  <string>Your k-bench Sessions and its folder picker can then use this folder.</string>
+  <key>NSDesktopFolderUsageDescription</key>
+  <string>Your k-bench Sessions and its folder picker can then use this folder.</string>
+  <key>NSDownloadsFolderUsageDescription</key>
+  <string>Your k-bench Sessions and its folder picker can then use this folder.</string>
+</dict>
+</plist>

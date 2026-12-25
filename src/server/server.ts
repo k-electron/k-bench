@@ -6,6 +6,7 @@ import { createApp } from "./app.ts";
 import { Attachments } from "./attachments.ts";
 import { ClaudeReportIntake, statusLineReadingsDir } from "./claude-report-intake.ts";
 import type { InstanceConfig } from "./config.ts";
+import { helperAccess, ownAccess } from "./directories.ts";
 import { EventSockets } from "./events.ts";
 import { Service } from "./service.ts";
 import { SessionProgram } from "./session-program.ts";
@@ -38,7 +39,9 @@ export async function startServer(
 ): Promise<RunningServer> {
   const store = new Store(config.dataDir);
   const readingsDir = statusLineReadingsDir(config.dataDir);
-  const tmux = new TmuxDriver(config.tmuxSocket);
+  const tmux = new TmuxDriver(config.tmuxSocket, {
+    helperStartsTmux: config.helperStartsTmux,
+  });
   const program = new SessionProgram({
     program: config.claudeProgram,
     userSettingsDir: config.claudeUserSettingsDir,
@@ -47,7 +50,13 @@ export async function startServer(
   const states = new ClaudeSessionStates(tmux, {
     workingQuietMs: config.workingQuietMs,
   });
-  const service = new Service(store, tmux, program, states);
+  const service = new Service(
+    store,
+    tmux,
+    program,
+    states,
+    config.helperStartsTmux ? helperAccess(tmux) : ownAccess,
+  );
   // Anything on the socket that the store does not know is left over: clean it up first.
   await service.reconcile();
   // Conversations and status line readings Claude Sessions reported while k-bench was down.

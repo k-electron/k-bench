@@ -1,5 +1,6 @@
 import { execFile, spawn } from "node:child_process";
 import { userInfo } from "node:os";
+import { setTimeout as sleep } from "node:timers/promises";
 import { promisify } from "node:util";
 import * as pty from "node-pty";
 
@@ -12,6 +13,10 @@ const PREFIX = "kb-";
 const BELL_OPTION = "@kb-bell";
 /** The tmux `wait-for` channel signalled whenever a Bell may have been raised or cleared. */
 const BELL_CHANNEL = "kb-bell-changed";
+/** How long starting a Session waits for the Helper's tmux server, as at login. */
+const SERVER_WAIT_MS = 10_000;
+/** How often it looks for one meanwhile. */
+const SERVER_RETRY_MS = 200;
 /** How long a channel watch waits before trying again after tmux failed it unexpectedly. */
 const WATCH_RETRY_MS = 1_000;
 /**
@@ -155,6 +160,15 @@ export interface TmuxClient {
   kill(signal?: NodeJS.Signals): void;
 }
 
+/** Only the Helper may start the tmux server, and none is running. */
+export class NoTmuxServerError extends Error {
+  constructor() {
+    super(
+      "The k-bench helper that runs your Sessions isn't running. Run `k-bench status` on the Host.",
+    );
+  }
+}
+
 /** A running watch on a channel (`TmuxDriver.watchChannel`). */
 export interface ChannelWatch {
   /** Stops watching; resolves once nothing is left waiting on tmux. Idempotent. */
@@ -167,11 +181,17 @@ export interface ChannelWatch {
  */
 export class TmuxDriver {
   private readonly socket: string;
+  private readonly helperStartsTmux: boolean;
   /** Channel watches, which a new tmux server must wake (see `watchChannel`). */
   private readonly watches = new Set<ChannelWatcher>();
 
-  constructor(socket: string) {
+  /** With `helperStartsTmux`, no command starts a tmux server: the Helper does (ADR-0012). */
+  constructor(
+    socket: string,
+    { helperStartsTmux = false }: { helperStartsTmux?: boolean } = {},
+  ) {
     this.socket = socket;
+    this.helperStartsTmux = helperStartsTmux;
   }
 
   private env(): NodeJS.ProcessEnv {
@@ -187,7 +207,8 @@ export class TmuxDriver {
   }
 
   private baseArgs(): string[] {
-    return ["-u", "-L", this.socket];
+    // `-N`: never start a server.
+    return ["-u", ...(this.helperStartsTmux ? ["-N"] : []), "-L", this.socket];
   }
 
   private async run(...commands: string[][]): Promise<string> {
@@ -200,6 +221,34 @@ export class TmuxDriver {
     return stdout;
   }
 
+  /** Runs `commands`, waiting a while for the Helper's tmux server when there is none yet. */
+  private async runOnceServerIsUp(...commands: string[][]): Promise<void> {
+    const deadline = Date.now() + SERVER_WAIT_MS;
+    for (;;) {
+      try {
+        await this.run(...commands);
+        return;
+      } catch (error) {
+        if (!this.helperStartsTmux || !isNoServer(error)) throw error;
+        if (Date.now() >= deadline) throw new NoTmuxServerError();
+        await sleep(SERVER_RETRY_MS);
+      }
+    }
+  }
+
+  /**
+   * Runs `script` with `/bin/sh` as a child of the tmux server, and returns what it printed.
+   * macOS gives it the folder access Sessions have, which this server lacks (ADR-0012).
+   */
+  async runShell(script: string): Promise<string> {
+    try {
+      // tmux expands formats in the script, where `##` stands for `#`.
+      return await this.run(["run-shell", script.replaceAll("#", "##")]);
+    } catch (error) {
+      throw isNoServer(error) ? new NoTmuxServerError() : error;
+    }
+  }
+
   /**
    * Starts the Session in `folder` running `command`, an argument list, configuring the tmux
    * server as needed.
@@ -209,7 +258,7 @@ export class TmuxDriver {
     folder: string,
     command: readonly string[],
   ): Promise<void> {
-    await this.run(...serverConfiguration(), [
+    await this.runOnceServerIsUp(...serverConfiguration(), [
       "new-session",
       "-d",
       "-s",
