@@ -1,5 +1,5 @@
 import { pollUntil } from "./poll.ts";
-import { typeIntoSession } from "./tmux.ts";
+import { pressEnterInSession, typeIntoSession } from "./tmux.ts";
 
 /** A shell command that prints `tag=<cols>x<rows>`: the size the program sees. */
 export function sizeProbe(tag: string): string {
@@ -17,6 +17,11 @@ let probes = 0;
  * The size the Session's program sees, as `viewer` shows it. The probe is typed through tmux
  * directly, as a program in the background would, so reading never claims the window for
  * any terminal.
+ *
+ * After answering, the probe waits for Enter, which holds the cursor beside the answer until
+ * the viewer has shown it. tmux shows a viewer smaller than the window only the part around
+ * the cursor, so a prompt longer than the viewer is wide would otherwise move the answer out
+ * of view, sometimes before it was ever drawn.
  */
 export async function sizeSeen(
   viewer: OutputViewer,
@@ -24,11 +29,13 @@ export async function sizeSeen(
   sessionId: string,
 ): Promise<string> {
   const tag = `probe${++probes}`;
-  typeIntoSession(socket, sessionId, sizeProbe(tag));
+  typeIntoSession(socket, sessionId, `${sizeProbe(tag)}; read`);
   const seen = new RegExp(`${tag}=(\\d+x\\d+)`);
   await pollUntil(() => seen.test(viewer.output), {
-    description: `the ${tag} output; last output was:\n${viewer.output.slice(-500)}`,
+    description: () =>
+      `the ${tag} output; last output was:\n${viewer.output.slice(-500)}`,
   });
+  pressEnterInSession(socket, sessionId);
   return seen.exec(viewer.output)?.[1] ?? "";
 }
 

@@ -49,7 +49,8 @@ export class TerminalConnectionProbe {
   async waitForOutput(needle: string, options: { timeoutMs?: number } = {}) {
     await pollUntil(() => this.output.includes(needle), {
       timeoutMs: options.timeoutMs,
-      description: `terminal output ${needle}; last output was:\n${this.output.slice(-1500)}`,
+      description: () =>
+        `terminal output ${needle}; last output was:\n${this.output.slice(-1500)}`,
     });
   }
 }

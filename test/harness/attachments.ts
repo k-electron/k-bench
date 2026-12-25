@@ -61,7 +61,10 @@ export class RecordingViewer implements Viewer {
         typeof needle === "string"
           ? this.output.includes(needle)
           : needle.test(this.output),
-      { description: `output ${needle}; last output was:\n${this.output.slice(-1500)}` },
+      {
+        description: () =>
+          `output ${needle}; last output was:\n${this.output.slice(-1500)}`,
+      },
     );
   }
 
