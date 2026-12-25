@@ -99,15 +99,16 @@ function xml(text: string): string {
 export const SERVER_ENTRY = "dist/js/src/server/main.js";
 
 /**
- * The LaunchAgent for the Installed instance.
+ * A LaunchAgent of the Installed instance's: the server's, or the Helper's.
  * - `RunAtLoad` and `KeepAlive`: starts at login and after a crash.
- * - `AbandonProcessGroup`: when launchd stops the server it must not kill the rest of the
- *   job's process group, which is where tmux (and so every Session) may live (ADR-0001).
+ * - `AbandonProcessGroup`: when launchd stops the job it must not kill the rest of its
+ *   process group, which is where tmux (and so every Session) may live (ADR-0001).
  */
-export function buildLaunchAgentPlist(options: {
+export function launchAgentPlist(options: {
   label: string;
-  nodePath: string;
-  appDir: string;
+  /** The program, by its absolute path, and its arguments. */
+  program: string[];
+  workingDirectory: string;
   logPath: string;
   env: Record<string, string>;
 }): string {
@@ -124,11 +125,10 @@ export function buildLaunchAgentPlist(options: {
   <string>${xml(options.label)}</string>
   <key>ProgramArguments</key>
   <array>
-    <string>${xml(options.nodePath)}</string>
-    <string>${xml(join(options.appDir, SERVER_ENTRY))}</string>
+${options.program.map((word) => `    <string>${xml(word)}</string>`).join("\n")}
   </array>
   <key>WorkingDirectory</key>
-  <string>${xml(options.appDir)}</string>
+  <string>${xml(options.workingDirectory)}</string>
   <key>EnvironmentVariables</key>
   <dict>
 ${env}
@@ -146,6 +146,21 @@ ${env}
 </dict>
 </plist>
 `;
+}
+
+/** The server's LaunchAgent: the installed copy, run by `nodePath` from the app folder. */
+export function buildLaunchAgentPlist(options: {
+  label: string;
+  nodePath: string;
+  appDir: string;
+  logPath: string;
+  env: Record<string, string>;
+}): string {
+  return launchAgentPlist({
+    ...options,
+    program: [options.nodePath, join(options.appDir, SERVER_ENTRY)],
+    workingDirectory: options.appDir,
+  });
 }
 
 /**

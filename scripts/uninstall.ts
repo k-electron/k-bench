@@ -20,6 +20,7 @@ import {
   reporter,
   succeeds,
 } from "./command-lib.ts";
+import { HELPER_LABEL, helperPaths, removeHelper } from "./helper-lib.ts";
 import { findExecutable, resolveTailscaleCli } from "./install-lib.ts";
 import { findOwnEntries, readServeConfig, serveOffArgs } from "./tailscale-serve.ts";
 
@@ -80,6 +81,37 @@ export async function uninstall(argv: string[]): Promise<void> {
     );
   } else {
     say(`no LaunchAgent file at ${plistPath}: nothing to delete`);
+  }
+
+  // The Helper, which would start tmux again after a purge. Its tmux server carries on.
+  const helper = helperPaths(config.dataDir);
+  const helperLoaded = launchAgentLoaded(HELPER_LABEL);
+  if (helperLoaded || existsSync(helper.plist) || existsSync(helper.dir)) {
+    await step(
+      `stop and delete the Helper: ${helper.plist} and ${helper.dir} (macOS asks about your folders again after a reinstall)`,
+      async () => {
+        try {
+          await removeHelper(config.dataDir);
+        } catch (error) {
+          console.error(`k-bench uninstall: ${(error as Error).message}.`);
+          process.exit(1);
+        }
+        // Its tmux server runs even with no Sessions. From here it ends with the last one.
+        const tmux = findExecutable("tmux", pathDirs);
+        const endWhenEmpty = [
+          "-N",
+          "-L",
+          config.tmuxSocket,
+          "set",
+          "-s",
+          "exit-empty",
+          "on",
+        ];
+        if (tmux) succeeds(tmux, endWhenEmpty);
+      },
+    );
+  } else {
+    say("no Helper is installed: nothing to stop");
   }
 
   // 2. k-bench's own tailscale serve entry, on whichever port it is.

@@ -12,6 +12,8 @@
     "scripts/install.ts",
     "scripts/install-lib.ts",
     "scripts/command-lib.ts",
+    "scripts/helper-lib.ts",
+    "scripts/restart-sessions.ts",
     "scripts/uninstall.ts",
     "scripts/status.ts",
     "scripts/tailscale-serve.ts"

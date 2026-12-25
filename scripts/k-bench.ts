@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { install } from "./install.ts";
 import { findPackageRoot } from "./install-lib.ts";
+import { restartSessions } from "./restart-sessions.ts";
 import { status } from "./status.ts";
 import { DEFAULT_HTTPS_PORT } from "./tailscale-serve.ts";
 import { uninstall } from "./uninstall.ts";
@@ -16,8 +17,12 @@ Commands:
                   install or update k-bench as a background service, published on
                   HTTPS port ${DEFAULT_HTTPS_PORT} unless --https-port says otherwise; --force replaces
                   whatever else is on that port
+  restart-sessions [--yes]
+                  stop the Sessions an earlier k-bench started, so that they get the
+                  Helper's folder access when you start them again; it asks first,
+                  unless --yes
   uninstall [--dry-run] [--purge]
-                  stop and remove the service, its tailscale serve entry and the app
+                  stop and remove the service, the Helper, its tailscale serve entry and the app
                   folder, keeping your data and running Sessions; --purge also deletes
                   the data and ends every Session
   status          check that k-bench is set up and healthy: each check passes or
@@ -40,6 +45,8 @@ if (command === "--version" || command === "-v") {
   process.exit(1);
 } else if (command === "install") {
   await install(rest);
+} else if (command === "restart-sessions") {
+  await restartSessions(rest);
 } else if (command === "uninstall") {
   await uninstall(rest);
 } else if (command === "status") {

@@ -27,7 +27,18 @@ import {
   pathDirs as pathDirsOf,
   reporter,
   succeeds,
+  waitUntil,
 } from "./command-lib.ts";
+import {
+  FOLDER_ACCESS_FIX,
+  helperPaths,
+  keepsHelper,
+  replaceHelper,
+  runningSessions,
+  sessionsOutsideHelper,
+  startHelper,
+  waitForFolderAccess,
+} from "./helper-lib.ts";
 import {
   appManifest,
   buildLaunchAgentPlist,
@@ -146,15 +157,18 @@ export async function install(argv: string[]): Promise<void> {
   }
 
   const launchctl = (args: string[]) => succeeds("launchctl", args);
+  const helperOptions = { ...config, tmux };
+  const packagedHelper = join(packageDir, "dist/helper/k-bench.app");
+  // A checkout may not have built it yet.
+  const helperInfo = fromCheckout
+    ? join(packageDir, "helper/Info.plist")
+    : join(packagedHelper, "Contents/Info.plist");
 
   async function waitFor(
     what: string,
     check: () => Promise<boolean> | boolean,
   ): Promise<void> {
-    for (let attempt = 0; attempt < 40; attempt++) {
-      if (await check()) return;
-      await new Promise((done) => setTimeout(done, 500));
-    }
+    if (await waitUntil(check)) return;
     fail(`timed out waiting for ${what}`);
   }
 
@@ -261,6 +275,26 @@ export async function install(argv: string[]): Promise<void> {
     swapInStagedApp({ appDir, stagingDir }),
   );
 
+  // Before the server, which starts Sessions in the Helper's tmux server (ADR-0012).
+  try {
+    if (keepsHelper(config.dataDir, helperInfo)) {
+      await step("keep the Helper as it is, and check its folder access", () =>
+        startHelper(helperOptions),
+      );
+    } else {
+      await step(
+        `install the Helper in ${helperPaths(config.dataDir).dir} and start it. ` +
+          "macOS then asks, on this Mac's screen, whether k-bench may use your folders: click Allow for each",
+        async () => {
+          await replaceHelper(config.dataDir, packagedHelper);
+          await startHelper(helperOptions);
+        },
+      );
+    }
+  } catch (error) {
+    fail((error as Error).message);
+  }
+
   await step(`write the LaunchAgent ${plistPath}`, () => {
     mkdirSync(dirname(plistPath), { recursive: true });
     mkdirSync(dirname(logFile), { recursive: true });
@@ -311,6 +345,31 @@ export async function install(argv: string[]): Promise<void> {
   await step(`publish on the tailnet: ${tailscale} ${serveArgs.join(" ")}`, () => {
     execFileSync(tailscale, serveArgs, { stdio: "inherit" });
   });
+
+  if (!dryRun) {
+    say(
+      "\nChecking folder access. If macOS is asking on this Mac's screen, answer there.",
+    );
+    const access = await waitForFolderAccess(config.dataDir);
+    if (access?.allowed.length) say(`  allowed: ${access.allowed.join(", ")}`);
+    if (access?.denied.length) {
+      say(`  not allowed: ${access.denied.join(", ")}`);
+      say(`  To allow them, ${FOLDER_ACCESS_FIX}.`);
+    }
+    if (!access?.done) {
+      say(
+        "  still waiting for an answer: k-bench works meanwhile, without those folders",
+      );
+    }
+  }
+  const outside = sessionsOutsideHelper(helperOptions);
+  if (outside > 0) {
+    say(
+      `\n${runningSessions(outside)} started before the Helper, so without its folder access. ` +
+        "Nothing was stopped: they move over when you next log out or restart this Mac, " +
+        "or when you run `k-bench restart-sessions`.",
+    );
+  }
 
   const url = serveUrl(identity.dnsName, httpsPort);
   say(

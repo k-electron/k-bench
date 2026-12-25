@@ -28,6 +28,7 @@
   "files": [
     "dist/js",
     "dist/web",
+    "dist/helper",
     "scripts/fix-node-pty.mjs"
   ],
   "packageManager": "pnpm@12.16.1",
@@ -38,9 +39,10 @@
     "postinstall": "node scripts/fix-node-pty.mjs",
     "dev": "node scripts/dev.mjs",
     "dev:serve": "node scripts/dev-serve.ts",
-    "build": "pnpm build:web && pnpm build:server",
+    "build": "pnpm build:web && pnpm build:server && pnpm build:helper",
     "build:web": "vite build",
     "build:server": "rm -rf dist/js && tsc -p tsconfig.build.json",
+    "build:helper": "node scripts/build-helper.ts",
     "prepack": "pnpm build",
     "start": "node src/server/main.ts",
     "install-app": "node scripts/k-bench.ts install",

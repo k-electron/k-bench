@@ -132,6 +132,10 @@ export interface StubOptions {
   nodeVersion?: string;
   /** `false` leaves tmux off PATH. Default: present. */
   tmux?: boolean;
+  /**
+   * The tmux server the stub `tmux` answers for, until `kill-server`. Default: none running.
+   */
+  tmuxServer?: { pid: number; sessions: string[] };
   /** `false` leaves tailscale off PATH. Default: present, logged in, serving nothing. */
   tailscale?:
     | false
@@ -141,8 +145,8 @@ export interface StubOptions {
         /** Printed by `tailscale serve status --json`. */
         serveStatus?: unknown;
       };
-  /** `false` leaves launchctl off PATH. `loaded` is whether `launchctl print` succeeds. */
-  launchctl?: false | { loaded?: boolean };
+  /** `false` leaves launchctl off PATH. `loaded` is whether `launchctl print` succeeds, or for which labels. */
+  launchctl?: false | { loaded?: boolean | string[] };
 }
 
 function asText(value: unknown): string {
@@ -154,8 +158,8 @@ function asText(value: unknown): string {
  * - `tailscale` answers `status --json` and `serve status --json` from files a test can
  *   rewrite with `setStatus` and `setServeStatus`. Any other invocation is a change to the
  *   tailnet, and is recorded: `tailscaleWrites()`.
- * - `tmux` records every call (`tmuxCalls()`) and answers none of them; `launchctl` records
- *   every call (`launchctlCalls()`).
+ * - `tmux` records every call (`tmuxCalls()`) and answers what `tmuxServer` says;
+ *   `launchctl` records every call (`launchctlCalls()`).
  * - `node` is a link to the running Node (or, with `nodeVersion`, the running Node reporting
  *   that version), so `#!/usr/bin/env node` works with a PATH that holds nothing else (in
  *   particular, no real tmux or tailscale).
@@ -179,7 +183,19 @@ export class Stubs {
       );
     }
     if (options.tmux !== false) {
-      this.script("tmux", `echo "$*" >> '${state}/tmux.log'`);
+      const server = options.tmuxServer;
+      if (server) writeFileSync(join(state, "tmux-server"), "");
+      const sessions = (server?.sessions ?? []).map((name) => `echo '${name}'`);
+      this.script(
+        "tmux",
+        `echo "$*" >> '${state}/tmux.log'
+if [ ! -e '${state}/tmux-server' ]; then echo 'no server running' >&2; exit 1; fi
+case "$*" in
+  *display-message*) echo '${server?.pid}' ;;
+  *list-sessions*) ${[":", ...sessions].join("; ")} ;;
+  *kill-server*) rm '${state}/tmux-server' ;;
+esac`,
+      );
     }
     if (options.tailscale !== false) {
       this.setStatus(options.tailscale?.status ?? HEALTHY_TAILSCALE_STATUS);
@@ -195,10 +211,19 @@ echo "$*" >> '${state}/tailscale-writes.log'`,
     }
     if (options.launchctl !== false) {
       const loaded = options.launchctl?.loaded ?? false;
+      const labels = Array.isArray(loaded) ? loaded : loaded ? ["*"] : [];
       this.script(
         "launchctl",
         `echo "$*" >> '${state}/launchctl.log'
-if [ "$1" = print ]; then exit ${loaded ? 0 : 113}; fi`,
+label="\${2##*/}"
+if [ "$1" = bootout ]; then touch "${state}/unloaded-$label"; fi
+if [ "$1" = print ]; then
+  if [ -e "${state}/unloaded-$label" ]; then exit 113; fi
+  case "$2" in
+    ${labels.map((label) => `*/${label}) exit 0 ;;`).join("\n    ")}
+  esac
+  exit 113
+fi`,
       );
     }
   }
@@ -250,11 +275,18 @@ if [ "$1" = print ]; then exit ${loaded ? 0 : 113}; fi`,
 export function runKBench(
   pkg: PackedPackage,
   args: string[],
-  options: { stubs: Stubs; home?: string; env?: Record<string, string> },
+  options: {
+    stubs: Stubs;
+    home?: string;
+    env?: Record<string, string>;
+    /** What the owner types. Default: nothing. */
+    input?: string;
+  },
 ): SpawnSyncReturns<string> & { home: string } {
   const home = options.home ?? mkHome();
   const result = spawnSync(pkg.bin, args, {
     encoding: "utf8",
+    input: options.input ?? "",
     env: { HOME: home, PATH: options.stubs.path, ...options.env },
   });
   return Object.assign(result, { home });
