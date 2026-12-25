@@ -52,6 +52,11 @@ export function plantTmuxSession(socket: string, name: string): void {
  */
 export function typeIntoSession(socket: string, sessionId: string, text: string): void {
   tmux(socket, "send-keys", "-t", `=kb-${sessionId}:`, "-l", text);
+  pressEnterInSession(socket, sessionId);
+}
+
+/** Presses Enter in a Session's shell with no terminal attached. */
+export function pressEnterInSession(socket: string, sessionId: string): void {
   tmux(socket, "send-keys", "-t", `=kb-${sessionId}:`, "Enter");
 }
 

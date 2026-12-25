@@ -143,7 +143,8 @@ export class TerminalClient {
         : needle.test(this.output);
     await pollUntil(matches, {
       timeoutMs: options.timeoutMs,
-      description: `terminal output ${needle}; last output was:\n${this.output.slice(-1500)}`,
+      description: () =>
+        `terminal output ${needle}; last output was:\n${this.output.slice(-1500)}`,
     });
   }
 
