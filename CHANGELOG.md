@@ -6,6 +6,8 @@ Add notes under Unreleased as you change things. `pnpm release <version>` moves 
 
 ## [Unreleased]
 
+## [0.12.1] - 2026-12-25
+
 ### Fixed
 
 - k-bench no longer runs out of terminals after weeks without a restart. Each time a browser opened a Session or reconnected to one, the server kept hold of one of the few hundred terminals macOS has for every app together.
@@ -225,7 +227,8 @@ First public release. k-bench is a web app, reachable only on the owner's tailne
 - A README and a [user guide](https://github.com/k-electron/k-bench/blob/main/docs/guide/README.md): setup (Tailscale and its HTTPS certificates, installing, updating, uninstalling), daily use, using k-bench with Claude Code, and troubleshooting.
 - Requirements: macOS, Node 26 or later, tmux and Tailscale with HTTPS certificates enabled.
 
-[Unreleased]: https://github.com/k-electron/k-bench/compare/v0.12.0...HEAD
+[Unreleased]: https://github.com/k-electron/k-bench/compare/v0.12.1...HEAD
+[0.12.1]: https://github.com/k-electron/k-bench/compare/v0.12.0...v0.12.1
 [0.12.0]: https://github.com/k-electron/k-bench/compare/v0.11.1...v0.12.0
 [0.11.1]: https://github.com/k-electron/k-bench/compare/v0.11.0...v0.11.1
 [0.11.0]: https://github.com/k-electron/k-bench/compare/v0.10.0...v0.11.0
