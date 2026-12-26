@@ -1,15 +1,11 @@
-import { ScrollTextIcon } from "lucide-react";
 import { type ReactNode, useRef, useState } from "react";
 import type { SessionState, WorkspaceState } from "../../../src/shared/state-protocol.ts";
-import type { Panes, PaneView, Side } from "../panes";
+import type { Panes, Side } from "../panes";
 import { ContextUsedMeter } from "./ContextUsedMeter";
-import { IconButton } from "./IconButton";
-import { MissingPane } from "./MissingPane";
-import { Pane } from "./Pane";
+import { PaneStack } from "./PaneStack";
 import { RightPaneTabs } from "./RightPaneTabs";
 import { SessionIcon } from "./SessionIcon";
 import { SessionMarker } from "./SessionMarker";
-import { Transcript } from "./Transcript";
 import { Button } from "./ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
 
@@ -65,45 +61,8 @@ function Rail({
 }
 
 /**
- * A Pane's terminal, or why it has none, as `Panes` says: Restart for a Stopped Session, or
- * in a Missing Workspace, where it can't start, Change folder. The desktop's Panes and the
- * Phone layout's one Pane both show this.
- */
-export function PaneBody({
-  pane,
-  workspace,
-  workspaces,
-}: {
-  pane: PaneView;
-  /** The Workspace its Session belongs to. */
-  workspace: WorkspaceState;
-  /** Every Workspace, for the folder picker of a Missing one's Change folder. */
-  workspaces: WorkspaceState[];
-}) {
-  if (!pane.session) return null;
-  if (pane.shows === "missing") {
-    return <MissingPane workspace={workspace} workspaces={workspaces} />;
-  }
-  return <Pane key={pane.session.id} pane={pane} />;
-}
-
-/** A label bar's toggle that opens its Pane's Transcript over the terminal, and closes it. */
-function TranscriptToggle({ open, onToggle }: { open: boolean; onToggle: () => void }) {
-  return (
-    <IconButton
-      label="Transcript"
-      aria-pressed={open}
-      className="aria-pressed:bg-accent aria-pressed:text-foreground"
-      onClick={onToggle}
-    >
-      <ScrollTextIcon />
-    </IconButton>
-  );
-}
-
-/**
- * The bar naming what a Pane shows, with its Session's Transcript toggle and Context used
- * ring at the right end.
+ * The bar naming what a Pane shows, with its Session's Context used ring at the right
+ * end.
  */
 function LabelBar({ children }: { children: ReactNode }) {
   return (
@@ -141,7 +100,7 @@ export function WorkspaceView({
 
   const slot = (side: Side, label: ReactNode) => {
     const pane = panes[side];
-    const { session, transcript } = pane;
+    const { session } = pane;
     return (
       // biome-ignore lint/a11y/useSemanticElements: a <fieldset> brings form styling; this only names the slot
       <div
@@ -162,13 +121,7 @@ export function WorkspaceView({
             <LabelBar>
               {label}
               {session && (
-                <div className="ml-auto flex items-center gap-1">
-                  {session.kind === "claude" && (
-                    <TranscriptToggle
-                      open={transcript.open}
-                      onToggle={transcript.toggle}
-                    />
-                  )}
+                <div className="ml-auto flex items-center">
                   <ContextUsedMeter
                     session={session}
                     variant="ring"
@@ -178,18 +131,7 @@ export function WorkspaceView({
                 </div>
               )}
             </LabelBar>
-            <div className="relative min-h-0 flex-1">
-              <PaneBody pane={pane} workspace={workspace} workspaces={workspaces} />
-              {session && transcript.drawn && (
-                <Transcript
-                  session={session}
-                  timesOpened={transcript.timesOpened}
-                  closing={!transcript.open}
-                  onClose={transcript.close}
-                  onClosed={transcript.finishClose}
-                />
-              )}
-            </div>
+            <PaneStack pane={pane} workspace={workspace} workspaces={workspaces} />
           </>
         )}
       </div>

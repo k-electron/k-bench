@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import type { ThemedToken } from "shiki/core";
 
 /**
- * Code highlighting for a Transcript, kept out of the page's first load: `shikiHighlighter.ts`,
+ * Code highlighting for a Chat, kept out of the page's first load: `shikiHighlighter.ts`,
  * and shiki with it, is fetched by `loadHighlighter` (when: `preloadReading.ts`), or as a code
  * block asks if that comes first.
  */

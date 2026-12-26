@@ -3,6 +3,7 @@ import {
   copyFileSync,
   mkdirSync,
   readdirSync,
+  readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -11,6 +12,7 @@ import { pollUntil } from "./poll.ts";
 import type { TerminalClient } from "./terminal.ts";
 
 const STUB = join(import.meta.dirname, "fake-claude.sh");
+const PROMPT_BOX = join(import.meta.dirname, "fake-prompt-box.cjs");
 
 /**
  * Puts the fake Claude Code (`fake-claude.sh`) in a folder of `root` and returns its path,
@@ -24,7 +26,18 @@ export function installFakeClaude(root: string): string {
   const program = join(folder, "claude");
   copyFileSync(STUB, program);
   chmodSync(program, 0o755);
+  const box = join(folder, "fake-prompt-box");
+  writeFileSync(box, `#!${process.execPath}\n${readFileSync(PROMPT_BOX, "utf8")}`);
+  chmodSync(box, 0o755);
   return program;
+}
+
+/**
+ * Makes the fake Claude Code at `program` take messages in a prompt box, as Claude Code does,
+ * from its next start on. Without it, it reads plain lines and k-bench can't send to it.
+ */
+export function showPromptBox(program: string): void {
+  writeFileSync(join(dirname(program), "prompt-box"), "");
 }
 
 /**

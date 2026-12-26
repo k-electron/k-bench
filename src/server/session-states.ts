@@ -140,6 +140,16 @@ function writtenActivity(written: string | undefined): SessionActivity {
   return ACTIVITIES.find((activity) => activity === written) ?? "idle";
 }
 
+/** Whether a Session is Waiting, by its pane's `ACTIVITY_PANE_OPTIONS`. */
+export function isWaiting(options: Record<string, string>): boolean {
+  return writtenActivity(options[ACTIVITY_OPTION]) === "waiting";
+}
+
+/** Whether a Session is Working, by its pane's `ACTIVITY_PANE_OPTIONS`. */
+export function isWorking(options: Record<string, string>): boolean {
+  return writtenActivity(options[ACTIVITY_OPTION]) === "working";
+}
+
 /**
  * A Session's state: none for a shell or a Stopped Session. A running Claude Session is in the
  * state last written, and Idle until a hook has run.
@@ -231,6 +241,28 @@ export class ClaudeSessionStates {
       also: { option: ACTIVITY_AT_OPTION, value: String(nowInSeconds()) },
       signal: ACTIVITY_CHANNEL,
     });
+  }
+
+  /**
+   * The Session's conversation shows Claude Code `started` a turn on a message it had queued,
+   * or the owner `interrupted` one, perhaps by turning down what it asked. Neither fires a
+   * hook, so an Idle Session is put right to Working, or a Working or Waiting one to Idle.
+   */
+  async conversationShows(
+    sessionId: string,
+    turn: "started" | "interrupted",
+  ): Promise<void> {
+    const [to, wrong]: [SessionActivity, SessionActivity[]] =
+      turn === "started" ? ["working", ["idle"]] : ["idle", ["working", "waiting"]];
+    for (const from of wrong) {
+      await this.tmux.setPaneOptionIf(sessionId, {
+        option: ACTIVITY_OPTION,
+        from,
+        to,
+        also: { option: ACTIVITY_AT_OPTION, value: String(nowInSeconds()) },
+        signal: ACTIVITY_CHANNEL,
+      });
+    }
   }
 
   /**

@@ -3,7 +3,7 @@ import MarkdownIt from "markdown-it";
 import { isLinkAddress } from "./links";
 
 /**
- * Markdown in a Transcript: the owner's messages and Claude's replies, rendered to sanitised
+ * Markdown in a Chat: the owner's messages and Claude's replies, rendered to sanitised
  * HTML. Raw HTML in the text stays text, and only http and https addresses become Links
  * (`GLOSSARY.md`); a file path, or a bare name such as `plan.md`, stays text.
  */
@@ -11,7 +11,7 @@ import { isLinkAddress } from "./links";
 const markdown = new MarkdownIt({ html: false, linkify: true });
 // Only addresses with their scheme: `notes/plan.md` would otherwise link to the `.md` domain.
 markdown.linkify.set({ fuzzyLink: false, fuzzyEmail: false, fuzzyIP: false });
-// An image would load its address as the Transcript opens, with no click: it stays a Link.
+// An image would load its address as the Chat opens, with no click: it stays a Link.
 markdown.disable("image");
 
 // Its own instance, so its hook touches nothing else that sanitises.

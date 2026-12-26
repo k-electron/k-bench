@@ -15,8 +15,8 @@ export default defineConfig({
   expect: { timeout: 10_000 },
   outputDir: "test-results",
   projects: [
-    // A spec runs on the desktop project, except `phone.spec.ts`, which runs only on the
-    // phone project (a touch device narrower than the layout breakpoint), and
+    // A spec runs on the desktop project, except those named `*phone.spec.ts`, which run on
+    // the phone project (a touch device narrower than the layout breakpoint), and
     // `smart-typing.spec.ts`, which runs only on the iPhone project.
     {
       name: "desktop",
@@ -29,10 +29,10 @@ export default defineConfig({
       use: { ...devices["Pixel 7"] },
     },
     // An iPhone, on WebKit: Smart typing is offered only there (see `web/src/mirroredField.ts`),
-    // and WebKit has no scroll anchoring, so the Transcript keeps the reader's place itself.
+    // and WebKit has no scroll anchoring, so a Chat keeps the reader's place itself.
     {
       name: "iphone",
-      testMatch: /(smart-typing|transcript-place-phone)\.spec\.ts/,
+      testMatch: /(smart-typing|chat-place-phone)\.spec\.ts/,
       use: { ...devices["iPhone 15"] },
     },
   ],

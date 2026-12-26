@@ -6,6 +6,19 @@ Add notes under Unreleased as you change things. `pnpm release <version>` moves 
 
 ## [Unreleased]
 
+### Added
+
+- Chat with a Claude Session: its Chat replaces the Transcript, follows the conversation live and sends your messages to Claude Code, with a button in the top right corner of its Pane to switch between Chat and terminal. When Claude Code needs its own keys, as for a permission or a menu, the input becomes **Return to terminal**.
+- A Chat folds everything Claude does between two messages into one line that opens to each step, and shows skills, commands, pasted text, questions and plans as what they are.
+
+### Changed
+
+- Reading a Claude Session's Chat counts as viewing it, so its Bell clears. Its terminal stays attached underneath and keeps its size.
+
+### Fixed
+
+- A Claude Session whose Chat is open shows Idle as soon as you interrupt Claude, and Working when Claude starts on a message it had queued.
+
 ## [0.12.1] - 2026-12-25
 
 ### Fixed

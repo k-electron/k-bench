@@ -192,40 +192,34 @@ export class AppPage {
   }
 
   /**
-   * The Transcript toggle in the left or right Pane's label bar, for the Session the Pane
-   * shows; pressed while its Transcript is open. In the Phone layout it is
-   * `extraKey("Transcript")` instead.
+   * The floating button that shows a Claude Session's Chat, or its terminal again: in the
+   * left or right Pane, or the Phone layout's one.
    */
-  transcriptToggle(side: "left" | "right"): Locator {
-    return this.pane(side).getByRole("button", { name: "Transcript", exact: true });
+  viewButton(shows: "Chat" | "Terminal", side?: "left" | "right"): Locator {
+    const scope = side ? this.pane(side) : this.page;
+    return scope.getByRole("button", { name: shows, exact: true });
   }
 
-  /** The Transcript open over the named Session's terminal, in a Pane or the Phone layout. */
-  transcript(sessionName: string): Locator {
-    return this.page.getByRole("region", {
-      name: `Transcript ${sessionName}`,
+  /** The Chat shown over the named Session's terminal, in a Pane or the Phone layout. */
+  chat(sessionName: string): Locator {
+    return this.page.getByRole("region", { name: `Chat ${sessionName}`, exact: true });
+  }
+
+  /** Where the owner writes to the named Session in its Chat. */
+  chatInput(sessionName: string): Locator {
+    return this.chat(sessionName).getByRole("textbox", {
+      name: `Message ${sessionName}`,
       exact: true,
     });
   }
 
-  /** Closes the named Session's open Transcript with its ✕. */
-  async closeTranscript(sessionName: string): Promise<void> {
-    await this.transcript(sessionName)
-      .getByRole("button", { name: "Close Transcript", exact: true })
-      .click();
-  }
-
-  /**
-   * Clicks, or with `tap` taps, the dimmed strip of `terminal`'s Session above its open
-   * Transcript: the top 32 px of the terminal's area.
-   */
-  async pressTranscriptStrip(terminal: Locator, { tap = false } = {}): Promise<void> {
-    const area = await terminal.boundingBox();
-    if (!area) throw new Error("the terminal should show");
-    const x = area.x + area.width / 2;
-    const y = area.y + 16;
-    if (tap) await this.page.touchscreen.tap(x, y);
-    else await this.page.mouse.click(x, y);
+  /** Sends the named Session a message from its Chat, on a computer. */
+  async sendInChat(sessionName: string, text: string): Promise<void> {
+    await this.chatInput(sessionName).fill(text);
+    await expect(
+      this.chat(sessionName).getByRole("button", { name: "Send", exact: true }),
+    ).toBeEnabled();
+    await this.chatInput(sessionName).press("Enter");
   }
 
   /** The text box a terminal types into, which has the keyboard while the terminal does. */

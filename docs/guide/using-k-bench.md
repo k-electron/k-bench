@@ -59,7 +59,7 @@ Your keystrokes go to the Pane you last opened something in or clicked into, or 
 
 ## What is kept where
 
-Most of what you choose is kept on your Mac, the Host, and every Device shows it the same. A few layout choices are kept by each Device, so a laptop and a phone can each be set up their own way, and opening a Workspace brings them back as the [Open Workspace](../../GLOSSARY.md) entry says.
+Most of what you choose is kept on your Mac, the Host, and every Device shows it the same. A few choices are kept by each Device, so a laptop and a phone can each be set up their own way, and opening a Workspace brings them back as the [Open Workspace](../../GLOSSARY.md) entry says.
 
 | On the Host, shared by every Device                       | On each Device                                                               |
 | --------------------------------------------------------- | ---------------------------------------------------------------------------- |
@@ -67,8 +67,8 @@ Most of what you choose is kept on your Mac, the Host, and every Device shows it
 | Each Workspace's Sessions and their order                 | Whether the sidebar is collapsed                                             |
 | The Open Workspace                                        | The Session the Phone layout last showed in each Workspace                   |
 | Each Workspace's right Pane: its Tabs and which one shows | Smart typing, on or off for each Session                                     |
-| The Launch options last used in the New Claude dialog     |                                                                              |
-| The last reading of each of your Usage limits             |                                                                              |
+| The Launch options last used in the New Claude dialog     | Chat or terminal, for each Claude Session                                    |
+| The last reading of each of your Usage limits             | What you have written in each Chat and not sent                              |
 | Each Claude Session's last Model and Context used         |                                                                              |
 
 Anything kept on the Host survives a restart of k-bench, a logout and a restart of the Mac. Anything kept on a Device lives in that browser's storage, and survives a reload.
@@ -85,7 +85,7 @@ k-bench starts when you log in to the Mac, not when it boots to the login window
 
 ## Bells
 
-A Session raises a Bell when its program rings the terminal bell, for example `printf '\a'`. The Session shows an amber dot wherever it appears, and its Workspace's tile shows one while that Workspace isn't open. On a Claude Session the Bell shares one marker with [its state](claude-code.md#see-what-a-claude-session-is-doing). The Bell clears when you view that Session. Reading its [Transcript](claude-code.md#read-a-claude-sessions-transcript) isn't viewing it, so a Bell rung while the Transcript is open stays until you close it.
+A Session raises a Bell when its program rings the terminal bell, for example `printf '\a'`. The Session shows an amber dot wherever it appears, and its Workspace's tile shows one while that Workspace isn't open. On a Claude Session the Bell shares one marker with [its state](claude-code.md#see-what-a-claude-session-is-doing). The Bell clears when you view that Session. Reading its [Chat](claude-code.md#chat-with-a-claude-session) is viewing it too.
 
 A Bell is a mark on the page. It makes no sound and sends no push notification. It survives a k-bench restart, and is lost only with the Session's program, after a logout or a Mac restart.
 
@@ -97,7 +97,7 @@ Each Session keeps up to 50,000 lines of History on your Mac, so it is there how
 
 - **Scroll** with the mouse wheel or trackpad. Scroll back to the bottom, or press `q`, to return to the live screen. In the Phone layout, drag with one finger, or flick to glide.
 - **Copy** by dragging over text with the mouse: it is copied when you let go. If that doesn't work in your browser, hold **Shift** while you drag, then copy with `⌘C`.
-- The Phone layout has no way to select text. Use a desktop browser to copy from a Session.
+- The Phone layout has no way to select text in a terminal. Use a desktop browser, or a Claude Session's [Chat](claude-code.md#chat-with-a-claude-session), where text selects as on any page.
 - **Open a Link** on a desktop with `⌘`-click (Ctrl-click off a Mac). It opens in a new browser tab, and the Session never sees the click. A Link the program marks opens whole even when it wraps. A web address printed as plain text is a Link too, unless it runs to the right edge: it has probably wrapped, and would open cut off. A plain click or a drag works as on any other text. Sessions start with `FORCE_HYPERLINK=1` so that Claude Code marks its Links; a Claude Session started before you upgraded needs a restart for that.
 
 For what Focus view does to the History, see [Focus view](claude-code.md#focus-view).
@@ -114,7 +114,7 @@ On a narrow screen, such as a phone's, k-bench shows one Session of the Open Wor
 - The Session the Phone layout shows is kept apart from the right Pane on your desktop, so the two never fight.
 - **The on-screen keyboard** comes up only when you tap the terminal. Showing another Session, choosing a Workspace, loading the page and creating a Session leave it down, and the Extra keys still reach the Session on screen. Tapping a Link opens it in a new browser tab instead, and leaves the keyboard down.
 - **The Extra keys** along the bottom are Esc (⎋), Tab (⇥), Shift-Tab (⇤), Ctrl, the four arrows and Enter (⏎). **Ctrl** is one-shot: it applies to the next key you press, on the Extra keys or the on-screen keyboard. While the on-screen keyboard is up, only a few of the Extra keys show, in the terminal's top-right corner, with a key to close the keyboard. Close it to get Ctrl and Shift-Tab back.
-- **The Transcript key**, among the Extra keys of a Claude Session, opens its [Transcript](claude-code.md#read-a-claude-sessions-transcript) over the terminal and puts the on-screen keyboard away. While it is open the other Extra keys do nothing, so none can reach a Session you can't see. Tapping it again closes it, and the keyboard stays down. Showing another Session closes it too.
+- **A Claude Session's [Chat](claude-code.md#chat-with-a-claude-session)** covers the Extra keys too. Switching between it and the terminal leaves the on-screen keyboard as it was, up or down.
 - **New line** (⇧⏎), among the keys shown while the keyboard is up, [starts a New line without sending](claude-code.md#start-a-new-line-without-sending).
 - **Paste**, among the keys shown while the keyboard is up, pastes your clipboard's text into the Session. It appears only where the browser lets a page read the clipboard. On an iPhone, the system may ask you to tap "Paste" first.
 - **Smart typing**, on an iPhone only, lets the keyboard's autocorrect, suggestions, double-space for a period and hold to delete work in a Session. The changes reach the program as Backspaces and new text, so Claude Code's `/` menu and shell completion still work. In a shell Session it suggests words but never replaces them or adds capitals, so `ls` stays `ls`. It is on for a new Session. Turn it off, with the last of the Extra keys, for a Session that runs a full-screen program such as vim or less. The switch shows only while the keyboard is down, and takes effect the next time it opens.

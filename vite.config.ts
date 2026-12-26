@@ -12,7 +12,7 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   resolve: { alias: { "@": resolve("web/src") } },
   // The app is served from the Host over the tailnet as one chunk, xterm.js alone ~300 kB,
-  // plus what only a Transcript needs (Markdown and code highlighting), loaded once one opens.
+  // plus what only a Chat needs (Markdown and code highlighting), loaded once one opens.
   build: { outDir: "../dist/web", emptyOutDir: true, chunkSizeWarningLimit: 1000 },
   server: {
     proxy: {

@@ -7,17 +7,22 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
 /**
  * An icon-only ghost `Button`, named by `label`, which a `Tooltip` shows on desktop (or
  * `tooltip`, when it should say more than the name). The Phone layout has no tooltip:
- * there is no hover, and one opened by focus only gets in the way.
+ * there is no hover, and one opened by focus only gets in the way. Nor is there one while
+ * `untold`, for a button with something of its own open.
  */
 export function IconButton({
   label,
   tooltip = label,
+  untold = false,
   className,
   children,
   ...rest
-}: { label: string; tooltip?: ReactNode; children: ReactNode } & ComponentProps<
-  typeof Button
->) {
+}: {
+  label: string;
+  tooltip?: ReactNode;
+  untold?: boolean;
+  children: ReactNode;
+} & ComponentProps<typeof Button>) {
   const phone = useIsPhone();
   const button = (
     <Button
@@ -39,7 +44,7 @@ export function IconButton({
   );
   if (phone) return button;
   return (
-    <Tooltip>
+    <Tooltip open={untold ? false : undefined}>
       <TooltipTrigger asChild>{button}</TooltipTrigger>
       <TooltipContent>{tooltip}</TooltipContent>
     </Tooltip>

@@ -16,13 +16,13 @@ import { sessionsByRole } from "../../../src/shared/session-roles.ts";
 import type { SessionState, WorkspaceState } from "../../../src/shared/state-protocol.ts";
 import type { Panes } from "../panes";
 import type { HintMarker } from "../workspaces";
+import { ExtraKeys } from "./ExtraKeys";
+import { PaneStack } from "./PaneStack";
 import { SessionIcon } from "./SessionIcon";
 import { SessionMarker } from "./SessionMarker";
 import { MARKER_SAYS, StatusDot } from "./StatusDot";
 import { GIVES_WAY_FIRST, TopBarContextUsed } from "./TopBarContextUsed";
-import { Transcript } from "./Transcript";
 import { WorkspaceTile } from "./WorkspaceTile";
-import { PaneBody } from "./WorkspaceView";
 
 /**
  * A dot hinting at other Sessions' marker, labelled "<who> <what the marker says>" for screen
@@ -252,19 +252,21 @@ function SheetRow({
 
 /**
  * The main view on a phone: one Session of the Open Workspace, filling the screen. Only it
- * has a terminal attached, so every other Session can ring its Bell. Its Transcript, opened
- * from the Extra keys, covers the terminal, which then lets go of the Session too.
+ * has a terminal attached, so every other Session can ring its Bell. The Extra keys are under
+ * its terminal, or, while the on-screen keyboard is up, a few of them over it.
  */
 export function PhoneView({
   panes,
   workspaces,
+  keyboardUp,
 }: {
   panes: Panes;
+  keyboardUp: boolean;
   /** Every Workspace, for the folder picker of a Missing one's Change folder. */
   workspaces: WorkspaceState[];
 }) {
   const { workspace, phone } = panes;
-  const { session, transcript } = phone;
+  const { session } = phone;
   if (!workspace) {
     return (
       <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">
@@ -273,17 +275,12 @@ export function PhoneView({
     );
   }
   return (
-    <div className="relative min-h-0 flex-1">
-      <PaneBody pane={phone} workspace={workspace} workspaces={workspaces} />
-      {session && transcript.drawn && (
-        <Transcript
-          session={session}
-          timesOpened={transcript.timesOpened}
-          closing={!transcript.open}
-          onClose={transcript.close}
-          onClosed={transcript.finishClose}
-        />
-      )}
-    </div>
+    <PaneStack
+      pane={phone}
+      workspace={workspace}
+      workspaces={workspaces}
+      keyboardUp={keyboardUp}
+      below={!keyboardUp && session && <ExtraKeys session={session} />}
+    />
   );
 }

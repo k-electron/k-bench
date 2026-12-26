@@ -4,6 +4,8 @@ import { serve } from "@hono/node-server";
 import { AccessGuard } from "./access-guard.ts";
 import { createApp } from "./app.ts";
 import { Attachments } from "./attachments.ts";
+import { ChatSockets } from "./chat-sockets.ts";
+import { Chats } from "./chats.ts";
 import { ClaudeReportIntake, statusLineReadingsDir } from "./claude-report-intake.ts";
 import type { InstanceConfig } from "./config.ts";
 import { helperAccess, ownAccess } from "./directories.ts";
@@ -66,6 +68,8 @@ export async function startServer(
   await tmux.configure();
   const attachments = new Attachments(tmux, service, states);
   const terminals = new TerminalSockets(attachments);
+  const chats = new Chats(tmux, service, states);
+  const chatSockets = new ChatSockets(chats);
   const feed = new StateFeed(() => service.getState(), {
     intervalMs: options.statePollMs,
   });
@@ -78,7 +82,7 @@ export async function startServer(
   // The guard sits in front of everything the server answers, so no route or static file
   // (now or added later) can be reached without the allowed login.
   const guard = new AccessGuard(config.allowedLogin);
-  const app = createApp(service, {
+  const app = createApp(service, chats, {
     webDir: options.webDir,
     pickerRoot: config.pickerRoot,
     onMutation: () => feed.notify(),
@@ -105,6 +109,11 @@ export async function startServer(
         events.handleUpgrade(request, socket, head);
         return;
       }
+      const chat = ChatSockets.match(request);
+      if (chat) {
+        chatSockets.handleUpgrade(request, socket, head, chat);
+        return;
+      }
       const terminal = TerminalSockets.match(request);
       if (terminal === undefined) {
         socket.destroy();
@@ -125,6 +134,7 @@ export async function startServer(
       await stateChanges.stop();
       await reports.stop();
       events.closeAll();
+      await chatSockets.stop();
       // From here on no tmux client this server started is running or starting.
       await attachments.stop();
       terminals.closeAll();

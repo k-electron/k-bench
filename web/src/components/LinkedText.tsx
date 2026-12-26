@@ -48,7 +48,7 @@ function Piece({ piece }: { piece: TextPiece }) {
 }
 
 /**
- * Text in a Transcript that isn't Markdown (code, a tool's output, thinking), with each web
+ * Text in a Chat that isn't Markdown (code, a tool's output, thinking), with each web
  * address in it a Link that a click or tap opens in a new browser tab, as in Markdown. A
  * file path stays text. Drawn as React elements, never as HTML.
  *

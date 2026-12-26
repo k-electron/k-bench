@@ -78,8 +78,8 @@ const RESET_AND_HOLD_FRAMES = new TextEncoder().encode("\x1b[!p\x1b[?2026h");
  * a second.
  *
  * The swap relies on xterm.js still being on the alternate screen, where tmux put it, so that
- * tmux's switch to it on attach swaps nothing. A pause closes the socket before tmux can
- * leave it; a dropped connection may not have, and then may draw one empty frame.
+ * tmux's switch to it on attach swaps nothing. A dropped connection may have left it, and
+ * then may draw one empty frame.
  */
 function replacingScreen(bytes: Uint8Array): Uint8Array {
   const joined = new Uint8Array(RESET_AND_HOLD_FRAMES.length + bytes.length);
@@ -153,17 +153,16 @@ function shiftEnterStartsNewLine(element: HTMLElement, newLine: () => void): () 
 
 /**
  * The adapter between xterm.js and one Session's `TerminalConnection`, which owns the
- * WebSocket, reconnecting, pausing and the Session's window. This fits the terminal to its
+ * WebSocket, reconnecting and the Session's window. This fits the terminal to its
  * container, plugs its input and size into the connection, writes the output (prefixing
- * output that replaces the screen), and shows "reconnecting…". While paused xterm.js keeps
- * its screen until the next attach redraws it.
+ * output that replaces the screen), and shows "reconnecting…".
  */
 export function TerminalView({
   sessionId,
   kind,
   focused,
   takesFocus = true,
-  paused = false,
+  covered = false,
 }: {
   sessionId: string;
   /** What the Session runs; it chooses the keyboard's settings for Smart typing. */
@@ -175,11 +174,8 @@ export function TerminalView({
    * there focus raises the on-screen keyboard, which only the owner's tap should do.
    */
   takesFocus?: boolean;
-  /**
-   * Whether to let go of the Session for now (a Transcript covers the terminal), so it isn't
-   * viewed and its Bell can be raised. Unpausing attaches again, which clears the Bell.
-   */
-  paused?: boolean;
+  /** Whether the Session's Chat covers it. It stays attached, and drawn, underneath. */
+  covered?: boolean;
 }) {
   const container = useRef<HTMLDivElement>(null);
   const [reconnecting, setReconnecting] = useState(false);
@@ -272,14 +268,12 @@ export function TerminalView({
         (point) => phoneRef.current && tapOpensLink(terminal, point),
       );
 
-      // Starts paused: the effect below attaches it unless a Transcript covers the terminal.
       const connection = createTerminalConnection({
         sessionId,
         size: { cols: terminal.cols, rows: terminal.rows },
         openSocket: (path) => new WebSocket(terminalUrl(path)),
         wake: retryWhenAwake,
         visibility: documentVisibility,
-        paused: true,
       });
       const subscription = connection.subscribe({
         output: (bytes, replacesScreen) =>
@@ -325,13 +319,14 @@ export function TerminalView({
     }
   }, [sessionId]);
 
+  // Uncovered, it is what the owner looks at on this Device, so the window takes its size
+  // (ADR 0011).
+  const wasCovered = useRef(covered);
   useEffect(() => {
-    if (!connection) return;
-    if (paused) {
-      connection.pause();
-      typedLine.current?.clear(); // a fresh line for the keyboard
-    } else connection.resume();
-  }, [connection, paused]);
+    if (wasCovered.current && !covered) connection?.claim();
+    wasCovered.current = covered;
+    typedLine.current?.clear(); // a fresh line for the keyboard
+  }, [connection, covered]);
 
   // Smart typing takes over the terminal's hidden field; a new terminal (the Session
   // changed) starts with a fresh one.

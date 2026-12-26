@@ -13,7 +13,7 @@ The owner's Mac that runs k-bench and every Session.
 _Avoid_: server, box, machine
 
 **Device**:
-One browser on one of the owner's machines, through which they use k-bench. Two browsers on one Mac are two Devices. Most of what the owner chooses is kept on the **Host** and shared by every Device; a few layout choices are kept per Device.
+One browser on one of the owner's machines, through which they use k-bench. Two browsers on one Mac are two Devices. Most of what the owner chooses is kept on the **Host** and shared by every Device; a few layout choices, and what they have written in a **Chat** and not sent, are kept per Device.
 _Avoid_: client, browser
 
 **Workspace**:
@@ -65,11 +65,11 @@ A Session's earlier output, beyond what fits on screen, that the owner can scrol
 _Avoid_: scrollback, buffer
 
 **Link**:
-A web address in a Session's output or a **Transcript** that the owner can open in a new browser tab. In a Session, it opens with Cmd-click outside the **Phone layout**, or a tap in it; in a Transcript, with a plain click or tap. File paths and other addresses that only make sense on the Host are not Links.
+A web address in a Session's output or a **Chat** that the owner can open in a new browser tab. In a Session, it opens with Cmd-click outside the **Phone layout**, or a tap in it; in a Chat, with a plain click or tap. File paths and other addresses that only make sense on the Host are not Links.
 _Avoid_: URL, hyperlink
 
 **Bell**:
-A Session's request for attention, raised when the Session's program rings the terminal bell and cleared once the owner views that Session. Reading its **Transcript** isn't viewing it.
+A Session's request for attention, raised when the Session's program rings the terminal bell and cleared once the owner views that Session, in its terminal or its **Chat**.
 _Avoid_: notification, alert, activity
 
 **Working**:
@@ -88,9 +88,9 @@ _Avoid_: done, finished, inactive, ready
 A Claude Code conversation. A Claude Session runs one at a time and knows it by its conversation ID. One started by hand in an ordinary Session is invisible to k-bench.
 _Avoid_: session, Claude session id (use conversation ID)
 
-**Transcript**:
-A read-only, readable copy of the **Claude conversation** a **Claude Session** is running now, which the owner opens over that Session to read, select, copy and open its Links. It shows the conversation as it was when opened, starting from the latest turns, and reaches back only to that conversation's start. A shell has none.
-_Avoid_: log, history, chat, conversation view
+**Chat**:
+The live, readable view of the **Claude conversation** a **Claude Session** is running now, drawn over that Session's terminal, from which the owner can also send messages. Looking at it is viewing the Session. A shell has none.
+_Avoid_: Transcript, log, conversation view
 
 **Model**:
 The Claude model a Claude Session's Claude Code is using now. It starts as the model in its **Launch options**, and changes when the owner switches model inside Claude Code. k-bench knows it only once Claude Code has reported it.
@@ -125,7 +125,7 @@ The layout k-bench uses on a narrow screen, such as a phone's: one Session of th
 _Avoid_: mobile view, phone mode
 
 **Extra keys**:
-In the **Phone layout**, the keys a terminal needs that the on-screen keyboard lacks, such as Esc, Tab and Ctrl. They type into the Session on screen. While the on-screen keyboard is up, only a few of them show, as a small overlay on the terminal.
+In the **Phone layout**, the keys a terminal needs that the on-screen keyboard lacks, such as Esc, Tab and Ctrl. They type into the Session on screen. While the on-screen keyboard is up, only a few of them show, as a small overlay on the terminal. A **Chat** has none.
 _Avoid_: shortcut bar, toolbar, key row, typing keys
 
 **New line**:

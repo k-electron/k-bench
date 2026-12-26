@@ -19,7 +19,7 @@ const Loaded = lazy(() =>
   loadMarkdown().then((module) => ({ default: module.Markdown })),
 );
 
-/** Markdown text in a Transcript, as `Markdown` draws it. */
+/** Markdown text in a Chat, as `Markdown` draws it. */
 export function LazyMarkdown({ text, className }: { text: string; className?: string }) {
   return (
     <Suspense

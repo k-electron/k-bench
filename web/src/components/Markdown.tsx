@@ -1,12 +1,12 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { cn } from "@/lib/utils";
+import { renderMarkdown } from "../chatMarkdown";
 import { openLink } from "../links";
-import { renderMarkdown } from "../transcriptMarkdown";
 import { CodeBlock } from "./CodeBlock";
 
 /**
- * Markdown text in a Transcript. A plain click or tap on a Link opens it in a new browser
+ * Markdown text in a Chat. A plain click or tap on a Link opens it in a new browser
  * tab, as a Session's Links do, with no handle back to k-bench. Each code block, however
  * deep in a list or quote, is a `CodeBlock`, drawn into the place the HTML keeps for it.
  */
@@ -24,7 +24,7 @@ export function Markdown({ text, className }: { text: string; className?: string
     // biome-ignore lint/a11y/noStaticElementInteractions: the clicks are its Links', which are focusable themselves
     // biome-ignore lint/a11y/useKeyWithClickEvents: a focused Link's Enter fires this click too
     <div
-      className={cn("transcript-markdown break-words", className)}
+      className={cn("chat-markdown break-words", className)}
       onClick={(event) => {
         // A Link a code block draws opens itself.
         if (event.defaultPrevented) return;

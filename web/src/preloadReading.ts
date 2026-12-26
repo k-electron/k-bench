@@ -14,8 +14,8 @@ export function loadReading(): void {
 
 /**
  * Starts `loadReading` once the browser is next idle, once per page. A Pane calls it when it
- * shows a Claude Session's terminal, and a Transcript that opens first calls `loadReading`
- * itself. Why: [Layout](../../docs/internals/layout.md), under `transcriptMarkdown.ts`.
+ * shows a Claude Session's terminal, and a Chat that opens first calls `loadReading`
+ * itself. Why: [Layout](../../docs/internals/layout.md), under `chatMarkdown.ts`.
  */
 export function preloadReadingWhenIdle(): void {
   if (scheduled) return;

@@ -4,7 +4,6 @@ import { basename, dirname, resolve } from "node:path";
 import { DEFAULT_LAUNCH_OPTIONS, type LaunchOptions } from "../shared/launch-options.ts";
 import { sessionsByRole } from "../shared/session-roles.ts";
 import type { RightPaneState, SessionRole, State } from "../shared/state-protocol.ts";
-import type { TranscriptPage } from "../shared/transcript-protocol.ts";
 import { type FolderAccess, listDirectories } from "./directories.ts";
 import { availableName } from "./naming.ts";
 import { Reconciler } from "./reconciler.ts";
@@ -12,7 +11,6 @@ import type { ProgramSession, SessionProgram } from "./session-program.ts";
 import { ACTIVITY_PANE_OPTIONS, type ClaudeSessionStates } from "./session-states.ts";
 import type { Store } from "./store.ts";
 import { NoTmuxServerError, type TmuxDriver } from "./tmux.ts";
-import { readTranscriptPage } from "./transcript.ts";
 
 /**
  * A failure the HTTP layer maps to a status code. `details` go into the response body
@@ -129,8 +127,8 @@ export class Service {
   }
 
   /**
-   * Kills tmux sessions that have no store record. Called at startup; every state read and
-   * Transcript read does the same.
+   * Kills tmux sessions that have no store record. Called at startup; every state read
+   * does the same.
    */
   async reconcile(): Promise<void> {
     await this.reconciler.reconcile();
@@ -510,7 +508,6 @@ export class Service {
           bell: live.get(session.id)?.bell ?? false,
           activity: activityOf(session),
           report: reports.get(session.id) ?? null,
-          hasTranscript: session.kind === "claude" && session.transcriptPath !== null,
         })),
         rightPane: this.rightPane(workspace.id),
       })),
@@ -553,18 +550,16 @@ export class Service {
   }
 
   /**
-   * A page of a Session's Transcript, the latest or the one before the cursor `before`, read
-   * from the conversation's file its Claude Code reported, or why there is none. Reconciles
-   * first (ADR-0002). A conversation the Session moved to only milliseconds ago may not be
-   * stored yet, so the one before it is read.
+   * The file a Session's Chat is read from, which its Claude Code reported, or why there is
+   * none. A conversation the Session moved to only milliseconds ago may not be stored yet, so
+   * the one before it is answered.
    */
-  async transcriptPage(sessionId: string, before?: string): Promise<TranscriptPage> {
-    await this.reconciler.reconcile();
+  chatFile(sessionId: string): { path: string } | { status: "shell" | "restart" } {
     const session = this.store.getSession(sessionId);
     if (!session) throw new ServiceError("not_found", "Unknown Session");
     if (session.kind === "shell") return { status: "shell" };
     if (session.transcriptPath === null) return { status: "restart" };
-    return readTranscriptPage(session.transcriptPath, before);
+    return { path: session.transcriptPath };
   }
 
   /** Whether the terminal WebSocket has a shell to attach to: a known Session that is running. */
