@@ -76,7 +76,10 @@ describe("A Chat while Claude works", () => {
     await pollUntil(async () => (await activity(server, claude.id)) === "working", {
       description: "the Session to be Working",
     });
-    await chat.until((c) => c.input?.ready === true, "the prompt box");
+    await pollUntil(
+      () => /claude-stub thinking[\s\S]*made-up mode on/.test(terminal.output),
+      { description: "the prompt box, drawn again during the turn" },
+    );
 
     // Asked again before the Session shows it, as by a second press, it interrupts only once.
     for (const _ of [1, 2, 3]) {
@@ -96,8 +99,10 @@ describe("A Chat while Claude works", () => {
   it("takes messages again, the Session Idle, once the owner turned down what Claude asked", async () => {
     const { instance, server, claude, chat } = await openChat();
     await send(server, claude.id, "ask-permission");
-    await chat.until((c) => c.input?.ready === false, "Claude to be asking");
-    expect(chat.input).toEqual({ ready: false, waiting: true });
+    await chat.until(
+      ({ input }) => input?.ready === false && input.waiting,
+      "Claude to be asking",
+    );
 
     typeIntoSession(instance.config.tmuxSocket, claude.id, "decline");
 
