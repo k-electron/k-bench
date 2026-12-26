@@ -4,6 +4,7 @@ import { bootWithWorkspace } from "./boot.ts";
 import type { ChatClient } from "./chat.ts";
 import { showPromptBox } from "./fake-claude.ts";
 import type { TestServer } from "./instance.ts";
+import { pollUntil } from "./poll.ts";
 
 /** A Claude Session showing its prompt box, its terminal, and a Chat open on it. */
 export async function openChat() {
@@ -20,14 +21,25 @@ export function post(server: TestServer, sessionId: string, text: string, how = 
   return server.post(`/api/sessions/${sessionId}/chat/send`, { text, how });
 }
 
+/**
+ * Sends `text` once the Session takes a message, as the owner does. The fake Claude Code
+ * draws its prompt box again only after a command's hooks have run, and until then k-bench
+ * refuses the message and types nothing.
+ */
 export async function send(
   server: TestServer,
   sessionId: string,
   text: string,
   how = "send",
 ) {
-  const response = await post(server, sessionId, text, how);
-  expect(response.status).toBe(204);
+  const status = await pollUntil(
+    async () => {
+      const response = await post(server, sessionId, text, how);
+      return response.status === 409 ? undefined : response.status;
+    },
+    { description: `the Session to take ${JSON.stringify(text)}` },
+  );
+  expect(status).toBe(204);
 }
 
 /** The messages the owner sent, as Claude Code got them. */

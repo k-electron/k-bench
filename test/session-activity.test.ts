@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { InstanceConfig } from "../src/server/config.ts";
 import type { SessionActivity } from "../src/shared/state-protocol.ts";
+import { showPromptBox } from "./harness/fake-claude.ts";
 import { createTestInstance, type State, type TestServer } from "./harness/instance.ts";
+import { send } from "./harness/open-chat.ts";
 import { pollUntil } from "./harness/poll.ts";
 import { attachedClientCount, typeIntoSession } from "./harness/tmux.ts";
 
@@ -84,6 +86,29 @@ describe("A Claude Session's state", () => {
       (state) => activityOf(state, claude.id) === "idle",
       "the Session Idle once its turn is answered",
     );
+  });
+
+  it("is Working when Claude Code starts on a queued message by itself, and Idle once that turn ends", async () => {
+    const { instance, server, workspace } = await boot();
+    showPromptBox(instance.config.claudeProgram);
+    const claude = await server.createClaudeSession(workspace.id);
+    const terminal = await server.openTerminal(claude.id);
+    await terminal.waitForOutput("made-up mode on");
+    // No Chat is open: this only types into the terminal.
+    await send(server, claude.id, "think");
+    await waitForActivity(server, claude.id, "working");
+    await send(server, claude.id, "one more thing");
+    await send(server, claude.id, "finish");
+    await terminal.waitForOutput("claude-stub finished");
+
+    await waitForActivity(server, claude.id, "working");
+
+    await send(server, claude.id, "finish");
+    await waitForActivity(server, claude.id, "idle");
+    // The conversation still holds the queued message, whose turn is over.
+    for (let read = 0; read < 5; read++) {
+      expect(activityOf(await server.state(), claude.id)).toBe("idle");
+    }
   });
 
   it("is Idle in a new conversation", async () => {

@@ -487,12 +487,15 @@ export class Service {
 
   /**
    * The state, read fresh. Reading it is not free of effects: like `reconcile`, it changes
-   * tmux, since reading the Claude Sessions' states settles quiet Working ones to Idle
+   * tmux, since reading the Claude Sessions' states puts right those no hook told of
    * (`ClaudeSessionStates.read`).
    */
   async getState(): Promise<State> {
     const live = await this.reconciler.reconcile(ACTIVITY_PANE_OPTIONS);
-    const activityOf = await this.states.read(live);
+    const activityOf = await this.states.read(
+      live,
+      (sessionId) => this.store.getSession(sessionId)?.transcriptPath ?? undefined,
+    );
     const reports = this.store.getClaudeReports();
     return {
       openWorkspaceId: this.openWorkspaceId(),

@@ -121,7 +121,7 @@ export class Chats {
         const ready = box !== undefined && !box.shell && !waiting;
         return ready ? { ready } : { ready, waiting };
       },
-      turn: (turn) => this.states.conversationShows(sessionId, turn),
+      interrupted: () => this.states.interrupted(sessionId),
     });
   }
 
@@ -170,8 +170,8 @@ interface ChatViewer {
 interface ChatSource {
   file(): { path: string } | { status: "shell" | "restart" };
   input(): Promise<ChatInput>;
-  /** The conversation shows a change to Claude's turn that no hook tells of. */
-  turn(turn: "started" | "interrupted"): Promise<void>;
+  /** The conversation shows the owner interrupted Claude, which no hook tells of. */
+  interrupted(): Promise<void>;
 }
 
 /**
@@ -262,8 +262,7 @@ export class OpenChat {
     }
     if (read.kind !== "nothing") {
       this.tellIfNew({ type: "queued", messages: builder.queued });
-      const turn = builder.takeTurn();
-      if (turn) await this.source.turn(turn);
+      if (builder.takeTurn() === "interrupted") await this.source.interrupted();
     }
   }
 

@@ -6,6 +6,10 @@ Add notes under Unreleased as you change things. `pnpm release <version>` moves 
 
 ## [Unreleased]
 
+### Fixed
+
+- A Claude Session shows Working, not Idle, when Claude starts on a message it had queued, whether or not its Chat is open. Claude Sessions already running need a restart for this.
+
 ## [0.13.0] - 2026-12-26
 
 ### Added

@@ -15,7 +15,7 @@ import {
 } from "node:fs";
 import { basename, isAbsolute, join } from "node:path";
 import type { ClaudeReport } from "../shared/state-protocol.ts";
-import { type Hooks, shellWord, silentHook } from "./claude-commands.ts";
+import { type Hooks, sedJsonString, shellWord, silentHook } from "./claude-commands.ts";
 import type { Store } from "./store.ts";
 import type { ChannelWatch, TmuxDriver } from "./tmux.ts";
 
@@ -30,11 +30,6 @@ const CONVERSATION_CHANNEL = "kb-conversation-changed";
  * to, from the same report as `CONVERSATION_OPTION`: empty when the report named none.
  */
 const TRANSCRIPT_OPTION = "@kb-transcript";
-
-/** A `sed` script printing the string value of the JSON key `key` on its one line. */
-function sedJsonString(key: string): string {
-  return `'s/.*"${key}"[[:space:]]*:[[:space:]]*"\\([^"]*\\)".*/\\1/p'`;
-}
 
 /**
  * Claude Code runs this `SessionStart` hook whenever a conversation starts in the Session,

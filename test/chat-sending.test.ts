@@ -122,8 +122,10 @@ describe("Sending from a Chat", () => {
       const { server, claude, terminal, chat } = await openChat();
       terminal.run(command);
 
-      await chat.until((c) => c.input?.ready === false, "the terminal to be needed");
-      expect(chat.input).toEqual({ ready: false, waiting });
+      await chat.until(
+        ({ input }) => input?.ready === false && input.waiting === waiting,
+        "the terminal to be needed",
+      );
       expect((await post(server, claude.id, "yes")).status).toBe(409);
 
       // The next line the program reads is this one, whole.
