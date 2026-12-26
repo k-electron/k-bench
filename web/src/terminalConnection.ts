@@ -60,21 +60,19 @@ export interface TerminalConnectionOptions {
   retryFirstMs?: number;
   /** The longest retry delay. Defaults to 5000. */
   retryMaxMs?: number;
-  /** Starts paused: no socket opens until `resume()`. Defaults to false. */
-  paused?: boolean;
 }
 
 /** What a connection reports. */
 export interface TerminalListener {
   /**
    * Output arrives as the bytes the Session's terminal shows. `replacesScreen` is true for
-   * the first output of every attach (the first, each reconnect, each resume): tmux redraws
+   * the first output of every attach (the first and each reconnect): tmux redraws
    * the whole screen on every attach, so a view replaces the screen it drew earlier with
    * the output that follows.
    */
   output(bytes: Uint8Array, replacesScreen: boolean): void;
   /**
-   * True when the connection dropped and is retrying; false once it is back, or paused.
+   * True when the connection dropped and is retrying; false once it is back.
    */
   reconnecting(on: boolean): void;
   /** The Session was deleted or its shell exited: the connection will not retry. */
@@ -90,25 +88,16 @@ export interface TerminalConnection {
   /**
    * Sends what the terminal typed or answered. `automatic` marks input the terminal sent by
    * itself rather than for the owner. Kept until the socket opens if it is still opening;
-   * dropped while a retry waits and while paused.
+   * dropped while a retry waits.
    */
   input(data: string, automatic?: boolean): void;
-  /** The terminal changed size. Reconnects and resumes open at the newest size. Remembered while paused. */
+  /** The terminal changed size. Reconnects open at the newest size. */
   resize(cols: number, rows: number): void;
   /**
-   * Lets go of the Session for now: the socket closes and there is none at all until
-   * `resume()`. No retries, no reconnecting when the page wakes or the browser comes back
-   * online, no claim when the page becomes visible, and input is dropped. It is a socket
-   * close, never a "not viewing" message, so the Session isn't viewed and its Bell can be
-   * raised. Does nothing if already paused.
+   * The owner looks at this terminal now, so the Session's window takes its size, if the page
+   * is visible.
    */
-  pause(): void;
-  /**
-   * Attaches again after `pause()`, with a fresh socket at the latest size, which claims the
-   * Session's window only if the page is visible now. Viewing the Session clears its Bell.
-   * Does nothing if not paused, or after the Session ended or the connection closed.
-   */
-  resume(): void;
+  claim(): void;
   /** Calls the listener's handlers for what happens from now on. Returns how to stop. */
   subscribe(listener: Partial<TerminalListener>): () => void;
   /** Disconnects for good and stops reconnecting. */
@@ -116,12 +105,11 @@ export interface TerminalConnection {
 }
 
 /**
- * Opens the terminal and keeps it connected for as long as its Session is shown, pausing and
- * resuming on request. When the socket drops it reconnects by itself
- * with backoff, reporting `reconnecting` meanwhile, and retries at once when `wake` fires
- * unless a socket is already opening. It claims the Session's window only for a visible page
- * (see `visibility`). A close with `CLOSE_SESSION_ENDED` reports `ended` and
- * is never retried.
+ * Opens the terminal and keeps it connected for as long as its Session is shown. When the
+ * socket drops it reconnects by itself with backoff, reporting `reconnecting` meanwhile, and
+ * retries at once when `wake` fires unless a socket is already opening. It claims the
+ * Session's window only for a visible page (see `visibility`). A close with
+ * `CLOSE_SESSION_ENDED` reports `ended` and is never retried.
  */
 export function createTerminalConnection(
   options: TerminalConnectionOptions,
@@ -134,7 +122,6 @@ export function createTerminalConnection(
     retryFirstMs = DEFAULT_RETRY_FIRST_MS,
     retryMaxMs = DEFAULT_RETRY_MAX_MS,
   } = options;
-  let paused = options.paused ?? false;
   const listeners = new Set<Partial<TerminalListener>>();
   let size = options.size;
   let socket: TerminalSocket | undefined;
@@ -177,7 +164,6 @@ export function createTerminalConnection(
       }
     };
     ws.onmessage = (event) => {
-      // A socket let go of can still deliver: the `ws` package does while it is closing.
       if (socket !== ws || !(event.data instanceof ArrayBuffer)) return;
       const bytes = new Uint8Array(event.data);
       const replacesScreen = first;
@@ -211,7 +197,7 @@ export function createTerminalConnection(
     if (!closed && !ended) send({ type: "claim" });
   });
 
-  if (!paused) connect();
+  connect();
 
   return {
     input(data, automatic) {
@@ -221,21 +207,8 @@ export function createTerminalConnection(
       size = { cols, rows };
       send({ type: "resize", cols, rows });
     },
-    pause() {
-      if (paused || closed) return;
-      paused = true;
-      clearTimeout(retry);
-      attempts = 0;
-      queued.length = 0;
-      const ws = socket;
-      socket = undefined;
-      ws?.close();
-      setReconnecting(false);
-    },
-    resume() {
-      if (!paused || closed || ended) return;
-      paused = false;
-      connect();
+    claim() {
+      if (pageIsVisible()) send({ type: "claim" });
     },
     subscribe(listener) {
       listeners.add(listener);

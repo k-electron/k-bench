@@ -10,7 +10,7 @@ import { createJavaScriptRegexEngine } from "shiki/engine/javascript";
  * fetches a grammar or theme from elsewhere.
  */
 
-/** The theme the colours come from; the Transcript keeps its own background. */
+/** The theme the colours come from; the Chat keeps its own background. */
 const THEME = "github-dark-default";
 
 /** A grammar k-bench highlights: shiki's name for it, and how to load it. */

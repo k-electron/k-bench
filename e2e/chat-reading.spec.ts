@@ -2,7 +2,7 @@ import type { Locator } from "@playwright/test";
 import { type AppPage, expect, type Kbench, test } from "./harness.ts";
 import { answerOffline, SITE } from "./link-output.ts";
 
-// A Transcript's text reads and copies well: Markdown, highlighted code, Links and copy
+// A Chat's text reads and copies well: Markdown, highlighted code, Links and copy
 // buttons.
 
 /** The reply the fake Claude Code's `markdown` section holds, as Claude wrote it. */
@@ -25,7 +25,7 @@ const REPLY = [
   `The made-up guide is at ${SITE}/guide and <b>not html</b> stays text.`,
 ].join("\n");
 
-/** Opens the Prime's Transcript on the fake Claude Code's `markdown` section. */
+/** Opens the Prime's Chat on the fake Claude Code's `markdown` section. */
 async function openMarkdownReply(app: AppPage, kbench: Kbench): Promise<Locator> {
   await app.createWorkspace(kbench.instance.makeFolder("project"));
   await app.openWorkspace("project");
@@ -34,10 +34,10 @@ async function openMarkdownReply(app: AppPage, kbench: Kbench): Promise<Locator>
   await expect(app.terminal("Prime")).toContainText(
     "claude-stub wrote transcript markdown",
   );
-  await app.transcriptToggle("left").click();
-  const transcript = app.transcript("Prime");
-  await expect(transcript).toContainText("Show me the made-up plan.");
-  return transcript;
+  await app.viewButton("Chat", "left").click();
+  const chat = app.chat("Prime");
+  await expect(chat).toContainText("Show me the made-up plan.");
+  return chat;
 }
 
 /** The colour `text` is drawn in, inside `within`. */
@@ -54,27 +54,25 @@ test("a reply reads as Markdown, its code highlighted, even in a quote, with tex
   app,
   kbench,
 }) => {
-  const transcript = await openMarkdownReply(app, kbench);
+  const chat = await openMarkdownReply(app, kbench);
 
-  await expect(transcript.getByRole("heading", { name: "Made-up plan" })).toBeVisible();
-  await expect(transcript.getByRole("listitem")).toHaveText([
+  await expect(chat.getByRole("heading", { name: "Made-up plan" })).toBeVisible();
+  await expect(chat.getByRole("listitem")).toHaveText([
     "Tidy the made-up notes",
     "Read notes/plan.md again",
   ]);
-  await expect(transcript).toContainText("<b>not html</b> stays text");
+  await expect(chat).toContainText("<b>not html</b> stays text");
 
   // Highlighted: the keyword and the name it declares are drawn in different colours.
   await expect
     .poll(
-      async () =>
-        (await colourOf(transcript, "const")) !== (await colourOf(transcript, "answer")),
+      async () => (await colourOf(chat, "const")) !== (await colourOf(chat, "answer")),
     )
     .toBe(true);
   await expect
     .poll(
       async () =>
-        (await colourOf(transcript, "echo")) !==
-        (await colourOf(transcript, "made-up-check")),
+        (await colourOf(chat, "echo")) !== (await colourOf(chat, "made-up-check")),
     )
     .toBe(true);
 });
@@ -85,16 +83,16 @@ test("a plain click on a Link opens its address in a new browser tab; a file pat
   context,
 }) => {
   await answerOffline(context);
-  const transcript = await openMarkdownReply(app, kbench);
+  const chat = await openMarkdownReply(app, kbench);
 
-  await expect(transcript.getByRole("link", { name: /plan\.md/ })).toHaveCount(0);
+  await expect(chat.getByRole("link", { name: /plan\.md/ })).toHaveCount(0);
   const opened = context.waitForEvent("page");
-  await transcript.getByRole("link", { name: `${SITE}/guide` }).click();
+  await chat.getByRole("link", { name: `${SITE}/guide` }).click();
   const tab = await opened;
   await expect(tab).toHaveURL(`${SITE}/guide`);
   expect(await tab.evaluate("window.opener")).toBeNull();
   // k-bench itself stays where it was.
-  await expect(app.transcript("Prime")).toBeVisible();
+  await expect(app.chat("Prime")).toBeVisible();
 });
 
 test("a web address in thinking, a tool call or its output is a Link too; a file path isn't", async ({
@@ -108,18 +106,19 @@ test("a web address in thinking, a tool call or its output is a Link too; a file
   await expect(app.marker("sidebar", "Prime", "idle")).toBeVisible();
   kbench.tellClaude("Prime", "transcript links");
   await expect(app.terminal("Prime")).toContainText("claude-stub wrote transcript links");
-  await app.transcriptToggle("left").click();
-  const transcript = app.transcript("Prime");
-  const link = (address: string) => transcript.getByRole("link", { name: address });
+  await app.viewButton("Chat", "left").click();
+  const chat = app.chat("Prime");
+  const link = (address: string) => chat.getByRole("link", { name: address });
 
-  await transcript.getByText("Thinking", { exact: true }).click();
+  await chat.getByRole("button", { name: "Ran 1 command" }).click();
+  await chat.getByText("Thinking", { exact: true }).click();
   await expect(link(`${SITE}/notes`)).toBeVisible();
 
-  await transcript.getByText(`Bash · curl -s ${SITE}/status`).click();
+  await chat.getByRole("button", { name: `Bash · curl -s ${SITE}/status` }).click();
   // The command is highlighted, and its address still one Link.
-  await expect(transcript.getByText("curl", { exact: true })).toBeVisible();
+  await expect(chat.getByText("curl", { exact: true })).toBeVisible();
   await expect(link(`${SITE}/status`)).toBeVisible();
-  await expect(transcript.getByRole("link", { name: /report\.txt/ })).toHaveCount(0);
+  await expect(chat.getByRole("link", { name: /report\.txt/ })).toHaveCount(0);
 
   const opened = context.waitForEvent("page");
   await link(`${SITE}/report`).click();
@@ -135,13 +134,13 @@ test("copy buttons put a reply's text, and each code block's code, on the clipbo
   page,
 }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
-  const transcript = await openMarkdownReply(app, kbench);
+  const chat = await openMarkdownReply(app, kbench);
   const clipboard = () => page.evaluate<string>("navigator.clipboard.readText()");
 
-  await transcript.getByRole("button", { name: "Copy reply" }).click();
+  await chat.getByRole("button", { name: "Copy reply" }).click();
   await expect.poll(clipboard).toBe(REPLY);
 
-  const copyCode = transcript.getByRole("button", { name: "Copy code" });
+  const copyCode = chat.getByRole("button", { name: "Copy code" });
   await copyCode.first().click();
   await expect.poll(clipboard).toBe("const answer = 42;");
   // The one in a quote too.

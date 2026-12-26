@@ -2,7 +2,7 @@
 
 k-bench launches Claude Code for you and resumes it when you restart. Every Workspace comes with two Claude Sessions, the Prime and the Worker, and you can launch more from the New Claude dialog.
 
-k-bench starts and resumes Claude Code with its documented command-line flags, and adds silent hooks so it knows which Claude conversation a Session is in (see [Restarting resumes the conversation](#restarting-resumes-the-conversation) and [its Transcript](#read-a-claude-sessions-transcript)) and [what it is doing](#see-what-a-claude-session-is-doing), wraps your status line to read [your Usage limits](#see-your-usage-limits), and starts it in [the dark theme](#claude-sessions-use-the-dark-theme). It changes nothing else. A Claude Session is the real Claude Code in a real terminal, started in the Workspace's folder through your own login shell, so your PATH, your `claude` install, your `~/.claude` settings, slash commands, skills and hooks are the same as in a terminal on your Mac.
+k-bench starts and resumes Claude Code with its documented command-line flags, and adds silent hooks so it knows which Claude conversation a Session is in (see [Restarting resumes the conversation](#restarting-resumes-the-conversation) and [its Chat](#chat-with-a-claude-session)) and [what it is doing](#see-what-a-claude-session-is-doing), wraps your status line to read [your Usage limits](#see-your-usage-limits), and starts it in [the dark theme](#claude-sessions-use-the-dark-theme). It changes nothing else. A Claude Session is the real Claude Code in a real terminal, started in the Workspace's folder through your own login shell, so your PATH, your `claude` install, your `~/.claude` settings, slash commands, skills and hooks are the same as in a terminal on your Mac.
 
 ## The Prime plans and the Worker builds
 
@@ -86,7 +86,7 @@ Each Claude Session shows whether it is **Working**, in a turn, **Waiting**, sto
 
 ![The sidebar: the Prime Working, the Worker Waiting, a shell with a Bell and another Claude Session Idle](../images/claude-states.png)
 
-k-bench learns the state from hooks it adds to each Claude Code it launches, alongside the conversation hook, and like it they print nothing. Where Claude Code doesn't run hooks (an untrusted folder, or `disableAllHooks`), the Session always shows Idle, and so does one started by an older k-bench until you restart it. Claude Code reports nothing when you press Esc to interrupt a turn, so the Session shows Working until it has printed nothing for about 15 seconds, then Idle. A background subagent that asks for a permission Claude Code can't show you may leave its Session Waiting until you send it a key or the turn moves on.
+k-bench learns the state from hooks it adds to each Claude Code it launches, alongside the conversation hook, and like it they print nothing. Where Claude Code doesn't run hooks (an untrusted folder, or `disableAllHooks`), the Session always shows Idle, and so does one started by an older k-bench until you restart it. Claude Code reports nothing when you press Esc to interrupt a turn, so the Session shows Working until it has printed nothing for about 15 seconds, then Idle. With its [Chat](#chat-with-a-claude-session) open on some Device, it shows Idle at once. A background subagent that asks for a permission Claude Code can't show you may leave its Session Waiting until you send it a key or the turn moves on.
 
 ## See your Usage limits
 
@@ -106,14 +106,20 @@ Context used follows the Claude conversation, not the Session. When you start a 
 
 Each Claude Session's row in the expanded sidebar, and in the Phone layout's drawer, shows its Context used as a ring too. In the sidebar the ring is too small for a number, so hover or focus it for the share, Model and tokens.
 
-## Read a Claude Session's Transcript
+## Chat with a Claude Session
 
-A Claude Session's Transcript shows its Claude conversation in a form made for reading, over its terminal. Open it from its Pane's label bar, or in the Phone layout from [the Extra keys](using-k-bench.md#the-phone-layout). Esc closes it while it has the keyboard, and an Esc you press in the terminal still goes to Claude Code.
+A Claude Session's Chat shows its Claude conversation as messages, over its terminal, and has an input of its own. What you send there is typed into Claude Code for you, so the Chat and the terminal are two views of one conversation. The terminal carries on underneath, and the button in the top right corner switches between them.
 
-- **It is a snapshot.** It shows the conversation as it was when you opened it, starting from the latest turns. Close and reopen it to see newer ones. Claude Code writes its transcript a moment behind the screen, so one opened mid-turn can lag the terminal slightly.
-- **It shows only the conversation running now.** After a `/clear` or a `/resume`, it shows the new conversation, not the one before.
-- **It is read from Claude Code's own transcript** on your Mac, the file the conversation hook names, so k-bench keeps no copy and nothing about it on your Devices.
-- **Claude Sessions started before your upgrade need a restart.** Until then, their Transcript asks you to restart the Session, because the hook that names the file only arrives with a new launch.
+- **Some things only the terminal can do.** When Claude Code asks for a permission, asks you a question, wants a plan approved or has a menu open, the input gives way to **Return to terminal**. The Chat takes messages again once you have dealt with it. It does the same whenever k-bench can't tell that Claude Code is ready for a message, so nothing is ever typed into a menu.
+- **Sending.** On a computer Enter sends and Shift+Enter starts a New line. On a phone or tablet Enter starts a New line and only Send sends. `⌘`+Enter sends everywhere.
+- **Finishing a message in the terminal.** Hold Send and choose **Edit in terminal**, or press `⌘⇧`+Enter, to move what you wrote into Claude Code's own input without sending it. It is the way to use what the Chat's input lacks, such as the `/` and `@` menus and images.
+- **Commands work as they do in the terminal.** Start with `/` for a command or skill, or with `!` to run the rest in the shell.
+- **While Claude works** a message you send is queued until Claude Code takes it. With nothing written, Send becomes Stop, and on a computer Esc stops Claude too. Messages still in the queue aren't dropped: Claude Code starts on them next.
+- **Text you left in the terminal's input** stays there when you send from the Chat.
+- **Not confirmed** on a message means Claude Code hasn't recorded it. Look in the terminal before you send it again.
+- **It shows only the conversation running now.** After a `/clear` or a `/resume`, it moves to the new one.
+- **It is read from Claude Code's own transcript** on your Mac, the file the conversation hook names, so k-bench keeps no copy. Replies appear a block at a time, a moment behind the terminal.
+- **Claude Sessions started before k-bench followed transcripts need a restart.** Until then their Chat asks for one, because the hook that names the file only arrives with a new launch.
 
 ## Typing `claude` in an ordinary Session
 

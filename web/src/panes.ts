@@ -6,6 +6,8 @@ import type {
   State,
   WorkspaceState,
 } from "../../src/shared/state-protocol.ts";
+import { forgetOutboxesOfMissing } from "./chatOutbox";
+import { forgetChatsOfMissing, type PaneChat, usePaneChat } from "./paneChat";
 import {
   type Divider,
   HALF_AND_HALF,
@@ -17,14 +19,12 @@ import {
   type Side,
   workspacePanes,
 } from "./paneLayout";
-import { type PaneTranscript, usePaneTranscript } from "./paneTranscript";
 import { loadPerWorkspace, savePerWorkspace } from "./perWorkspaceStorage";
 import { forgetSmartTypingOfMissing } from "./smartTyping";
 import type { Actions } from "./useAppState";
 import { findOpenWorkspace, type HintMarker, hintMarker } from "./workspaces";
 
 export type { Divider, Side } from "./paneLayout";
-export type { PaneTranscript } from "./paneTranscript";
 
 /**
  * What a Pane shows in place of its Session's terminal, or the terminal itself:
@@ -43,19 +43,16 @@ export interface PaneView {
   /** The Session the Pane is for, also while it is shut to its Rail. */
   session: SessionState | undefined;
   shows: PaneShows;
-  /**
-   * Its terminal lets go of the Session: an open Transcript covers it, and reading the
-   * Transcript isn't viewing the Session, so its Bell can be raised.
-   */
-  paused: boolean;
-  /** Its terminal should have the keyboard. An open Transcript has it instead. */
+  /** Its terminal should have the keyboard. */
   keyboard: boolean;
   /**
    * Its terminal also takes keyboard focus when it gets the keyboard. The Phone layout's
    * doesn't: its Extra keys type into it, but the on-screen keyboard waits for a tap.
    */
   takesFocus: boolean;
-  transcript: PaneTranscript;
+  chat: PaneChat;
+  /** Its open Chat should have the keyboard, and takes it by itself: never in the Phone layout. */
+  chatKeyboard: boolean;
 }
 
 /**
@@ -156,14 +153,12 @@ function whatShows(
  * Pane has the keyboard and the Phone layout's Session are kept per Workspace in this
  * browser's storage.
  *
- * It owns each Pane's Transcript, and the rules that tie the Panes together. A shut Pane
- * shows its Rail. An open Transcript pauses its terminal and takes the keyboard. A Pane that
- * shows another Session or none, is shut, or isn't drawn in this layout closes its
- * Transcript at once.
+ * It owns the rules that tie the Panes together. A shut Pane shows its Rail, and an open Chat
+ * takes the keyboard from the terminal it covers.
  *
  * It also does what any Device does on load, whatever its size: it opens the Open Workspace
- * once, deletes the retired saved layouts, and forgets Smart typing choices of Sessions that
- * no longer exist.
+ * once, deletes the retired saved layouts, and forgets what is kept for Sessions that no
+ * longer exist.
  */
 export function usePanes(
   state: State | undefined,
@@ -222,14 +217,14 @@ export function usePanes(
   const drawnLeft = !phone && divider.shut !== "left" ? left : undefined;
   const drawnRight = !phone && divider.shut !== "right" ? right : undefined;
   const drawnPhone = phone ? phoneSession : undefined;
-  const leftTranscript = usePaneTranscript(drawnLeft?.id);
-  const rightTranscript = usePaneTranscript(drawnRight?.id);
-  const phoneTranscript = usePaneTranscript(drawnPhone?.id);
+  const leftChat = usePaneChat(drawnLeft);
+  const rightChat = usePaneChat(drawnRight);
+  const phoneChat = usePaneChat(drawnPhone);
 
   const paneView = (
     session: SessionState | undefined,
     drawn: SessionState | undefined,
-    transcript: PaneTranscript,
+    chat: PaneChat,
     hasKeyboard: boolean,
     takesFocus: boolean,
   ): PaneView => {
@@ -243,12 +238,10 @@ export function usePanes(
     return {
       session,
       shows,
-      paused: transcript.open,
-      // An open Transcript has the keyboard; the terminal takes it back, and its Session, as
-      // soon as it closes, while the Transcript is still sliding away.
-      keyboard: hasKeyboard && !transcript.open,
+      keyboard: hasKeyboard && !chat.open,
       takesFocus,
-      transcript,
+      chat,
+      chatKeyboard: hasKeyboard && chat.open && takesFocus,
     };
   };
 
@@ -299,18 +292,18 @@ export function usePanes(
     left: paneView(
       phone ? undefined : left,
       drawnLeft,
-      leftTranscript,
+      leftChat,
       focusedSide === "left",
       true,
     ),
     right: paneView(
       phone ? undefined : right,
       drawnRight,
-      rightTranscript,
+      rightChat,
       focusedSide === "right",
       true,
     ),
-    phone: paneView(drawnPhone, drawnPhone, phoneTranscript, true, false),
+    phone: paneView(drawnPhone, drawnPhone, phoneChat, true, false),
     worker,
     tabs,
     divider,
@@ -360,8 +353,8 @@ export function usePanes(
 
 /**
  * What runs once per page load, or as the state changes, at any size: deletes the retired
- * saved layouts, forgets Smart typing choices of Sessions that no longer exist, and keeps
- * the browser tab's title.
+ * saved layouts, forgets what is kept for Sessions that no longer exist, and keeps the
+ * browser tab's title.
  */
 function useLoadChores(state: State | undefined, workspace: WorkspaceState | undefined) {
   useEffect(() => {
@@ -374,9 +367,12 @@ function useLoadChores(state: State | undefined, workspace: WorkspaceState | und
 
   useEffect(() => {
     if (!state) return;
-    forgetSmartTypingOfMissing(
-      new Set(state.workspaces.flatMap((w) => w.sessions.map((s) => s.id))),
+    const existing = new Set(
+      state.workspaces.flatMap((w) => w.sessions.map((s) => s.id)),
     );
+    forgetSmartTypingOfMissing(existing);
+    forgetChatsOfMissing(existing);
+    forgetOutboxesOfMissing(existing);
   }, [state]);
 
   const title = workspace ? `${workspace.name} — k-bench` : "k-bench";

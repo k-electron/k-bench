@@ -52,7 +52,7 @@ export function TypingKeys() {
       role="group"
       aria-label="Typing keys"
       // Empty slots in the grid let touches through to the terminal.
-      className="pointer-events-none absolute top-1 right-1 z-10 grid grid-cols-4 gap-1"
+      className="pointer-events-none grid grid-cols-4 gap-1"
     >
       <Key name="Esc" onPress={send(KEYS.esc)}>
         ⎋

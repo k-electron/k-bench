@@ -108,19 +108,49 @@
 }
 
 /*
- * A Transcript's scroller (`web/src/components/Transcript.tsx`) has a thin, muted scrollbar.
+ * A Chat's scroller (`web/src/components/Chat.tsx`) has a thin, muted scrollbar.
  * Its colour is inherited, so its code blocks and tables set theirs back below.
  */
-.transcript-scroller {
+.chat-scroller {
   scrollbar-color: oklch(1 0 0 / 20%) transparent;
   scrollbar-width: thin;
 }
 
+/* What Claude is doing now glimmers while it does it. */
+.chat-shimmer {
+  animation: chat-shimmer 2s linear infinite;
+  background:
+    linear-gradient(
+      90deg,
+      var(--muted-foreground) 35%,
+      var(--foreground) 50%,
+      var(--muted-foreground) 65%
+    )
+    0 0 / 250% 100%;
+  background-clip: text;
+  color: transparent;
+
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+    background: none;
+    color: inherit;
+  }
+}
+
+@keyframes chat-shimmer {
+  from {
+    background-position: 125% 0;
+  }
+  to {
+    background-position: -25% 0;
+  }
+}
+
 /*
- * Markdown in a Transcript (`web/src/components/Markdown.tsx`): Tailwind resets headings,
+ * Markdown in a Chat (`web/src/components/Markdown.tsx`): Tailwind resets headings,
  * lists and the rest to plain text, so they get their look back here.
  */
-.transcript-markdown {
+.chat-markdown {
   & :where(h1, h2, h3, h4, h5, h6) {
     @apply mt-2 font-semibold;
   }
@@ -166,7 +196,7 @@
   & :where(hr) {
     @apply my-3;
   }
-  /* Code and tables keep the dark default scrollbar, not the Transcript's muted one. */
+  /* Code and tables keep the dark default scrollbar, not the Chat's muted one. */
   & :where(pre, table) {
     scrollbar-color: auto;
   }

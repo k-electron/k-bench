@@ -1,5 +1,5 @@
 import { RotateCcwIcon } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ComponentProps, type ReactNode, useEffect, useState } from "react";
 import { useActions } from "@/useAppState";
 import type { SessionState } from "../../../src/shared/state-protocol.ts";
 import type { PaneView } from "../panes";
@@ -32,7 +32,7 @@ export function Pane({ pane }: { pane: PaneView }) {
           kind={session.kind}
           focused={pane.keyboard}
           takesFocus={pane.takesFocus}
-          paused={pane.paused}
+          covered={pane.chat.open}
         />
       ) : (
         shows === "restart" && <RestartNotice session={session} />
@@ -52,28 +52,36 @@ export function PaneNotice({ children }: { children: ReactNode }) {
 
 /** Restart for a Stopped Session: a shell starts fresh, a Claude Session resumes. */
 function RestartNotice({ session }: { session: SessionState }) {
-  const actions = useActions();
-  const [restarting, setRestarting] = useState(false);
   return (
     <PaneNotice>
       <p>{session.name} is Stopped.</p>
-      <Button
-        variant="secondary"
-        size="sm"
-        disabled={restarting}
-        onClick={async () => {
-          setRestarting(true);
-          try {
-            // A refusal shows in the sidebar.
-            await actions.restartSession(session.id);
-          } finally {
-            setRestarting(false);
-          }
-        }}
-      >
-        <RotateCcwIcon />
-        Restart
-      </Button>
+      <RestartButton session={session} variant="secondary" size="sm" />
     </PaneNotice>
+  );
+}
+
+/** Starts a Stopped Session again. A refusal shows in the sidebar. */
+export function RestartButton({
+  session,
+  ...rest
+}: { session: SessionState } & ComponentProps<typeof Button>) {
+  const actions = useActions();
+  const [restarting, setRestarting] = useState(false);
+  return (
+    <Button
+      {...rest}
+      disabled={restarting}
+      onClick={async () => {
+        setRestarting(true);
+        try {
+          await actions.restartSession(session.id);
+        } finally {
+          setRestarting(false);
+        }
+      }}
+    >
+      <RotateCcwIcon />
+      Restart
+    </Button>
   );
 }

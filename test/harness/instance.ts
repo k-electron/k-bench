@@ -21,6 +21,7 @@ import {
   createTerminalConnection,
   type PageVisibility,
 } from "../../web/src/terminalConnection.ts";
+import { ChatClient } from "./chat.ts";
 import { EventsClient } from "./events.ts";
 import { installFakeClaude } from "./fake-claude.ts";
 import { testSocketName, tmuxSocketDir } from "./socket-leaks.ts";
@@ -204,6 +205,11 @@ export class TestServer {
   /** Opens the events WebSocket, which pushes a full state snapshot whenever state changes. */
   openEvents(): Promise<EventsClient<Snapshot>> {
     return EventsClient.open<Snapshot>(this.baseUrl, this.loginHeaders);
+  }
+
+  /** Opens a Session's Chat, with its page starting at the cursor `from` when given. */
+  openChat(sessionId: string, from?: string): Promise<ChatClient> {
+    return ChatClient.open(this.baseUrl, sessionId, this.loginHeaders, from);
   }
 
   /** An events WebSocket carrying the login header, which Node's built-in one cannot send. */

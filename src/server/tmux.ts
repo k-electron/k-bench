@@ -1,8 +1,10 @@
 import { execFile, spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { userInfo } from "node:os";
 import { setTimeout as sleep } from "node:timers/promises";
 import { promisify } from "node:util";
 import * as pty from "node-pty";
+import type { PaneScreen } from "./claude-screen.ts";
 import { SESSION_PREFIX } from "./config.ts";
 
 const execFileAsync = promisify(execFile);
@@ -208,17 +210,25 @@ export class TmuxDriver {
     return ["-u", ...(this.helperStartsTmux ? ["-N"] : []), "-L", this.socket];
   }
 
-  private async run(...commands: string[][]): Promise<string> {
+  private run(...commands: string[][]): Promise<string> {
+    return this.runWithInput("", commands);
+  }
+
+  /** Runs `commands` as one tmux call, whose standard input holds `input`. */
+  private async runWithInput(input: string, commands: string[][]): Promise<string> {
     const args = [...this.baseArgs()];
     commands.forEach((command, index) => {
       if (index > 0) args.push(";");
       args.push(...command);
     });
-    const { stdout } = await execFileAsync("tmux", args, {
+    const running = execFileAsync("tmux", args, {
       env: this.env(),
       maxBuffer: MAX_OUTPUT_BYTES,
     });
-    return stdout;
+    // tmux may have failed, and gone, before reading it, which its exit reports.
+    running.child.stdin?.on("error", () => undefined);
+    running.child.stdin?.end(input);
+    return (await running).stdout;
   }
 
   /** Runs `commands`, waiting a while for the Helper's tmux server when there is none yet. */
@@ -397,6 +407,53 @@ export class TmuxDriver {
       if (isNoSuchSession(error)) return undefined;
       throw error;
     }
+  }
+
+  /**
+   * What the Session's program shows, whatever History a client is scrolled to, and the
+   * values of its pane options `options`; undefined when the Session isn't running.
+   */
+  async screen(
+    id: string,
+    options: readonly string[] = [],
+  ): Promise<(PaneScreen & { options: Record<string, string> }) | undefined> {
+    const pane = paneOf(id);
+    const facts = ["cursor_flag", "cursor_y", ...options];
+    const format = facts.map((name) => `#{${name}}`).join(FIELD);
+    let stdout: string;
+    try {
+      stdout = await this.run(
+        ["display-message", "-p", "-t", pane, format],
+        ["capture-pane", "-p", "-e", "-t", pane],
+      );
+    } catch (error) {
+      if (isNoSuchSession(error)) return undefined;
+      throw error;
+    }
+    const [first = "", ...rows] = stdout.split("\n");
+    const [shown, row, ...values] = first.split(FIELD);
+    return {
+      rows,
+      cursor: shown === "1" ? { row: Number(row) } : null,
+      options: Object.fromEntries(
+        options.map((option, index) => [option, values[index] ?? ""]),
+      ),
+    };
+  }
+
+  /**
+   * Sends `input` to the Session's program byte for byte, as if typed at its terminal, first
+   * leaving any History it is scrolled to, which would take the keys itself.
+   */
+  async type(id: string, input: string): Promise<void> {
+    const pane = paneOf(id);
+    const buffer = `kb-${randomUUID()}`;
+    await this.runWithInput(input, [
+      ["copy-mode", "-q", "-t", pane],
+      ["load-buffer", "-b", buffer, "-"],
+      // `-r` keeps newlines and `-S` control characters; `-d` deletes the buffer after.
+      ["paste-buffer", "-d", "-r", "-S", "-b", buffer, "-t", pane],
+    ]);
   }
 
   /**

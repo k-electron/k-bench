@@ -1,7 +1,4 @@
-import type {
-  TranscriptToolInput,
-  TranscriptToolItem,
-} from "../../../src/shared/transcript-protocol.ts";
+import type { ChatToolInput, ChatToolItem } from "../../../src/shared/chat-protocol.ts";
 import { TERMINAL_FONT_FAMILY, terminalTheme } from "../terminalLook";
 import { CodeBlock } from "./CodeBlock";
 import { LinkedText } from "./LinkedText";
@@ -82,7 +79,7 @@ function Diff({ path, before, after }: { path: string; before: string; after: st
 }
 
 /** A tool call's input in its form: a command as code, an edit as a diff, else JSON. */
-function Input({ input }: { input: TranscriptToolInput }) {
+function Input({ input }: { input: ChatToolInput }) {
   switch (input.form) {
     case "command":
       return <CodeBlock code={input.command} language="bash" />;
@@ -95,9 +92,9 @@ function Input({ input }: { input: TranscriptToolInput }) {
 
 /**
  * An opened tool call: its input, then what it answered as it printed it, marked when it
- * was an error and noted when the Transcript cut it short.
+ * was an error and noted when the Chat cut it short.
  */
-export function TranscriptTool({ item }: { item: TranscriptToolItem }) {
+export function ChatTool({ item }: { item: ChatToolItem }) {
   const { result } = item;
   return (
     <>

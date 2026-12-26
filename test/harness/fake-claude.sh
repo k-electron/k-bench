@@ -34,6 +34,8 @@
 #   ask-permission  asks permission to use Bash (PermissionRequest)
 #   ask-question    asks the owner a question (PreToolUse for AskUserQuestion)
 #   answer          the tool last asked about got its answer and finished (PostToolUse)
+#   decline         the owner turned down, with Esc, what was asked: the turn is interrupted,
+#                   and no hook runs
 #   subagent-stop   a subagent uses a tool and finishes: PreToolUse and PostToolUse carrying
 #                   its `agent_id`, then SubagentStop
 #   subagent-ask-permission
@@ -56,10 +58,23 @@
 #                   `markdown`, one turn whose reply is Markdown, with a heading, a list,
 #                   a code block, a quote holding a code block, a web address, a file
 #                   path and text that would be HTML; `links`, one turn whose thinking,
-#                   tool call and its output hold web addresses and a file path
+#                   tool call and its output hold web addresses and a file path; `tagged`,
+#                   what Claude Code records in tags: a skill, its own commands, a shell
+#                   command, pasted text, a background task's notice, reminders and a
+#                   compaction; `asked`, a question and a plan with the owner's answers
 #   shrink-transcript
 #                   empties the conversation's file, as if it were replaced, then prints
 #                   `claude-stub shrank transcript`
+#   prompt-box      from now on takes messages, and these commands, in a prompt box drawn as
+#                   Claude Code draws its own (`fake-prompt-box.cjs`), rather than line by
+#                   line. While something is asked, or a menu is open, there is none.
+#                   Esc in it interrupts a turn left open by `think`, and a message sent
+#                   during one is queued. A `prompt-box` file beside the stub does the same
+#                   from the start
+#   menu            opens a menu, which hides the prompt box until `answer`
+#   field           opens a dialog with a text field of its own, until `answer`
+#   take-queued     Claude Code takes the messages queued so far into the open turn
+#   finish          the open turn ends (Stop); a queued message then starts the next
 #   (other)         is a message, one whole turn: UserPromptSubmit runs, the conversation is
 #                   saved, as Claude Code does once the first message is sent, with the
 #                   message and a made-up reply ("Made-up reply to: <message>") appended to
@@ -170,9 +185,10 @@ session_start() {
     "$(printf '{"session_id":"%s"%s,"hook_event_name":"SessionStart","source":"%s"}' "$id" "$field" "$1")"
 }
 
-# $1 as the inside of a JSON string: backslashes and quotes escaped.
+# $1 as the inside of a JSON string: backslashes, quotes and newlines escaped.
 json_text() {
-  printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'
+  printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g' |
+    awk 'NR > 1 { printf "\\n" } { printf "%s", $0 }'
 }
 
 # Appends the lines $@ to the conversation's transcript, each ending in a newline, as Claude
@@ -183,7 +199,7 @@ record() {
 
 # The owner's message $1, as Claude Code records it.
 user_entry() {
-  printf '{"type":"user","uuid":"%s","parentUuid":null,"isSidechain":false,"sessionId":"%s","userType":"external","origin":{"kind":"human"},"message":{"role":"user","content":"%s"}}' \
+  printf '{"type":"user","uuid":"%s","parentUuid":null,"isSidechain":false,"sessionId":"%s","userType":"external","promptSource":"typed","origin":{"kind":"human"},"message":{"role":"user","content":"%s"}}' \
     "$(uuidgen | tr 'A-Z' 'a-z')" "$id" "$(json_text "$1")"
 }
 
@@ -198,7 +214,7 @@ assistant_entry() {
 # hosts, paths or logins.
 
 # Two short turns, with bookkeeping between them, one line of it longer than the
-# Transcript reader reads at a time, and an entry type k-bench doesn't know.
+# Chat reader reads at a time, and an entry type k-bench doesn't know.
 write_section_basic() {
   record \
     "$(user_entry "Please tidy the made-up notes.")" \
@@ -228,8 +244,8 @@ tool_result_entry() {
 
 # One turn of tool calls: thinking with text and thinking without (as Claude Code mostly
 # keeps it), a Bash call with output, a failing Read, an Edit, an Agent call with a line of
-# the subagent's own conversation, a Bash call whose output is far longer than a Transcript
-# shows, bookkeeping, an entry type k-bench doesn't know and a line that isn't JSON.
+# the subagent's own conversation, a Bash call whose output is far longer than a Chat
+# shows, bookkeeping, a message of a type k-bench doesn't know and a line that isn't JSON.
 write_section_tools() {
   long=$(seq 1 3000 | awk '{ printf "made-up log line %d\\n", $1 }')
   record \
@@ -246,7 +262,7 @@ write_section_tools() {
     "$(tool_use_entry toolu_kb_agent Agent '{"description":"Look around the made-up project","prompt":"Made-up task.","subagent_type":"Explore"}')" \
     '{"type":"assistant","uuid":"t-3","parentUuid":null,"isSidechain":true,"agentId":"made-up","message":{"id":"msg_sub","role":"assistant","content":[{"type":"text","text":"The subagent'"'"'s own made-up words."}]}}' \
     "$(tool_result_entry toolu_kb_agent '[{"type":"text","text":"Made-up agent summary."}]')" \
-    '{"type":"kb-unknown-tool-entry","uuid":"x-2","parentUuid":null,"something":43}' \
+    '{"type":"kb-unknown-message","uuid":"x-2","parentUuid":null,"message":{"content":[{"type":"text","text":"Made-up news."}]}}' \
     '{"type":"user","message":{"role":"user","content":"this made-up line is cut off' \
     "$(tool_use_entry toolu_kb_long Bash '{"command":"cat made-up.log"}')" \
     "$(tool_result_entry toolu_kb_long "\"$long\"" false)" \
@@ -254,7 +270,7 @@ write_section_tools() {
 }
 
 # 45 turns, `made-up question 1` to `made-up question 45`, each answered at a length that
-# wraps over several lines, so a Transcript needs three pages, each taller than a Pane, and
+# wraps over several lines, so a Chat needs three pages, each taller than a Pane, and
 # more than one read of the file for them.
 write_section_many_turns() {
   turn=1
@@ -287,9 +303,73 @@ write_section_links() {
     "$(assistant_entry "Found the made-up report.")"
 }
 
+# An entry of type user holding the text $1 as Claude Code writes its own, with $2, such as
+# `"isMeta":true,`, among its fields. The text is JSON-escaped already.
+tagged_entry() {
+  printf '{"type":"user","uuid":"%s","parentUuid":null,"isSidechain":false,%s"message":{"role":"user","content":"%s"}}' \
+    "$(uuidgen | tr 'A-Z' 'a-z')" "$2" "$1"
+}
+
+# What Claude Code records in tags, each in the shape it writes it.
+write_section_tagged() {
+  human='"origin":{"kind":"human"},'
+  record \
+    "$(tagged_entry '<command-message>made-up-skill</command-message>\n<command-name>/made-up-skill</command-name>\n<command-args>tidy the made-up list</command-args>' "$human")" \
+    "$(tagged_entry 'Base directory for this skill: made-up instructions' '"isMeta":true,')" \
+    "$(assistant_entry "Tidied the made-up list.")" \
+    "$(tagged_entry '<local-command-caveat>Made-up caveat</local-command-caveat>' '"isMeta":true,')" \
+    "$(tagged_entry '<command-name>/model</command-name>\n            <command-message>model</command-message>\n            <command-args>made-up</command-args>' '')" \
+    "$(tagged_entry '<local-command-stdout>Set model to \u001b[1mMade-up 5\u001b[22m</local-command-stdout>' '')" \
+    "$(tagged_entry '<bash-input>echo made-up</bash-input>' '')" \
+    "$(tagged_entry '<bash-stdout>made-up shell output</bash-stdout><bash-stderr></bash-stderr>' '')" \
+    "$(tagged_entry 'Look at <b>this</b>:\n\n<pasted_content id=\"4d8c\">\nmade-up line 1\nmade-up line 2\n</pasted_content id=\"4d8c\">\n<system-reminder>\nA made-up reminder\n</system-reminder>' "$human")" \
+    "$(tagged_entry '<task-notification>\n<task-id>made-up</task-id>\n<status>completed</status>\n<summary>Made-up task completed</summary>\n</task-notification>' '"origin":{"kind":"task-notification"},')" \
+    "$(tagged_entry '[Request interrupted by user]' '')" \
+    "$(tagged_entry 'This session is being continued. Made-up summary.' '"isCompactSummary":true,')"
+}
+
+# Messages of the owner's own that mention the tags Claude Code writes, and a reminder for
+# Claude alone, which shows nothing.
+write_section_own_tags() {
+  record \
+    "$(user_entry 'Why does the log hold <bash-input>ls</bash-input> tags?')" \
+    "$(user_entry '<local-command-stdout>made-up</local-command-stdout> is all it says')" \
+    "$(user_entry '<task-notification>made-up</task-notification>')" \
+    '{"type":"user","uuid":"r-1","parentUuid":null,"message":{"role":"user","content":[{"type":"text","text":"<system-reminder>A made-up reminder</system-reminder>"}]}}'
+}
+
+# One turn in which Claude uses a skill.
+write_section_skill() {
+  record \
+    "$(user_entry "Tidy it as we do.")" \
+    "$(tool_use_entry toolu_kb_skill Skill '{"skill":"made-up-skill"}')" \
+    "$(tool_result_entry toolu_kb_skill '"Launching skill: made-up-skill"')" \
+    "$(assistant_entry "Tidied it with the made-up skill.")"
+}
+
+# The owner interrupts a turn and starts another at once, all in one write.
+write_section_interrupted_and_on() {
+  record \
+    "$(tagged_entry '[Request interrupted by user]' '')" \
+    "$(user_entry "Do this made-up thing instead.")"
+}
+
+# A question the owner answered, and a plan they approved and one they turned down.
+write_section_asked() {
+  record \
+    "$(user_entry "Plan the made-up trip.")" \
+    "$(tool_use_entry toolu_kb_ask AskUserQuestion '{"questions":[{"question":"Which made-up city?","header":"City","multiSelect":false,"options":[{"label":"Northtown","description":"Cold"},{"label":"Southtown","description":"Warm"}]}]}')" \
+    '{"type":"user","uuid":"q-1","parentUuid":null,"toolUseResult":{"answers":{"Which made-up city?":"Southtown"}},"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_kb_ask","content":"made-up answer"}]}}' \
+    "$(tool_use_entry toolu_kb_plan1 ExitPlanMode '{"plan":"## First made-up plan"}')" \
+    "$(tool_result_entry toolu_kb_plan1 '"No"' true)" \
+    "$(tool_use_entry toolu_kb_plan2 ExitPlanMode '{"plan":"## Second made-up plan"}')" \
+    "$(tool_result_entry toolu_kb_plan2 '"Yes"')" \
+    "$(assistant_entry "Off to Southtown.")"
+}
+
 # Claude Code's UserPromptSubmit, for the message in $1.
 prompt_submit() {
-  prompt=$(printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g')
+  prompt=$(json_text "$1")
   run_hooks UserPromptSubmit \
     "$(printf '{"session_id":"%s","hook_event_name":"UserPromptSubmit","prompt":"%s"}' "$id" "$prompt")"
 }
@@ -298,6 +378,15 @@ prompt_submit() {
 turn_stop() {
   run_hooks Stop \
     "$(printf '{"session_id":"%s","hook_event_name":"Stop","stop_hook_active":false}' "$id")"
+}
+
+# The queue operation $1 on the message $2, as Claude Code records it: `dequeue` doesn't say
+# which message it took.
+queue_entry() {
+  content=
+  [ "$1" != dequeue ] && content=$(printf ',"content":"%s"' "$(json_text "$2")")
+  printf '{"type":"queue-operation","operation":"%s","timestamp":"%s","sessionId":"%s"%s}' \
+    "$1" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$id" "$content"
 }
 
 # Claude Code's tool event $1 for the tool $2, from the main agent or, given an agent ID in
@@ -323,8 +412,78 @@ if [ -n "$resume" ]; then session_start resume; else session_start startup; fi
 echo "claude-stub conversation: $id"
 
 echo "claude-stub ready"
-while IFS= read -r line; do
+[ -e "$here/prompt-box" ] && box=1
+# The turn `think` left open, and the messages queued during it, one a line.
+open_turn=
+queued=
+# Whether a tool `run-tools` started is still running.
+running_tool=
+# Whether something other than the prompt box takes the owner's keys.
+asking=
+cooked=$(stty -g)
+# Reads the next line, or message, into $line.
+next_line() {
+  if [ -z "$box" ] || [ -n "$asking" ]; then
+    stty "$cooked"
+    IFS= read -r line
+  else
+    # Keys reach the box as they are, and output still ends its lines.
+    stty -icanon -echo -icrnl -isig -ixon -iexten
+    line=$("$here/fake-prompt-box" "$here/stashed-$$")
+  fi
+}
+while next_line; do
   case $line in
+    prompt-box) box=1 ;;
+    interrupt)
+      if [ -n "$open_turn" ]; then
+        open_turn=
+        record "$(tagged_entry '[Request interrupted by user]' '')"
+        echo "claude-stub interrupted"
+      else
+        echo "claude-stub pressed Esc"
+      fi
+      ;;
+    menu)
+      asking=1
+      # Claude Code hides the cursor over a menu, whose options have an ordinary space.
+      printf '\033[?25l'
+      echo "claude-stub menu"
+      echo "❯ 1. Made-up option"
+      ;;
+    field)
+      asking=1
+      printf 'claude-stub field\n  Search settings: '
+      ;;
+    take-queued)
+      printf '%s' "$queued" | while IFS= read -r message; do
+        record "$(queue_entry remove "$message")" \
+          "$(printf '{"type":"attachment","attachment":{"type":"queued_command","prompt":"%s","commandMode":"prompt","origin":{"kind":"human"}}}' "$(json_text "$message")")"
+      done
+      queued=
+      echo "claude-stub took what was queued"
+      ;;
+    run-tools)
+      record \
+        "$(tool_use_entry toolu_kb_slow Bash '{"command":"made-up slow check"}')" \
+        "$(tool_use_entry toolu_kb_quick Bash '{"command":"made-up quick check"}')" \
+        "$(tool_result_entry toolu_kb_quick '"made-up quick output"')"
+      running_tool=1
+      echo "claude-stub running tools"
+      ;;
+    finish)
+      open_turn=
+      [ -n "$running_tool" ] &&
+        record "$(tool_result_entry toolu_kb_slow '"made-up slow output"')"
+      running_tool=
+      turn_stop
+      printf '%s' "$queued" | while IFS= read -r message; do
+        record "$(queue_entry dequeue "$message")" \
+          "$(tagged_entry "$(json_text "$message")" '"promptSource":"queued","origin":{"kind":"human"},')"
+      done
+      queued=
+      echo "claude-stub finished"
+      ;;
     "exit "*) exit "${line#exit }" ;;
     bell) printf '\a' ;;
     clear)
@@ -336,19 +495,30 @@ while IFS= read -r line; do
       prompt_submit "$line"
       record "$(user_entry "$line")"
       tool_event PreToolUse Bash
+      open_turn=1
       echo "claude-stub thinking"
       ;;
     ask-permission)
+      asking=1
       tool=Bash
       tool_event PermissionRequest "$tool"
       echo "claude-stub asking permission"
       ;;
     ask-question)
+      asking=1
       tool=AskUserQuestion
       tool_event PreToolUse "$tool"
       echo "claude-stub asking a question"
       ;;
+    decline)
+      asking=
+      open_turn=
+      record "$(tagged_entry '[Request interrupted by user for tool use]' '')"
+      echo "claude-stub declined"
+      ;;
     answer)
+      asking=
+      printf '\033[?25h'
       tool_event PostToolUse "${tool:-Bash}"
       echo "claude-stub answered"
       ;;
@@ -386,7 +556,20 @@ while IFS= read -r line; do
       done
       echo "claude-stub printed"
       ;;
+    "!"*)
+      record \
+        "$(tagged_entry "<bash-input>$(json_text "${line#!}")</bash-input>" '')" \
+        "$(tagged_entry '<bash-stdout>made-up shell output</bash-stdout><bash-stderr></bash-stderr>' '')"
+      echo "claude-stub ran: ${line#!}"
+      ;;
     *)
+      if [ -n "$box" ] && [ -n "$open_turn" ]; then
+        prompt_submit "$line"
+        record "$(queue_entry enqueue "$line")"
+        queued="$queued$line
+"
+        continue
+      fi
       prompt_submit "$line"
       record "$(user_entry "$line")" "$(assistant_entry "Made-up reply to: $line")"
       echo "claude-stub heard: $line"

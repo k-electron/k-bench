@@ -6,7 +6,7 @@ The field is cleared after every key that isn't text: Enter, Tab, Esc, arrows, C
 
 ## Considered Options
 
-- **A visible compose box above the keyboard.** It is the most reliable way to get the keyboard's features. But it costs vertical space on a phone, and it breaks programs that react to each keystroke, such as Claude Code's `/` menu and shell completion.
+- **A visible compose box above the keyboard.** It is the most reliable way to get the keyboard's features. But it costs vertical space on a phone, and it breaks programs that react to each keystroke, such as Claude Code's `/` menu and shell completion. A Claude Session's Chat, added later, has an input of that kind beside the terminal rather than instead of it ([ADR 0013](0013-a-chat-types-into-claude-code-after-reading-its-screen.md)).
 - **Rebuilding the field from the screen** (the text left of the terminal cursor) after every bit of output. This gives the keyboard real context, including text the program completed. But it rewrites the field while the owner types over a slow connection. WebKit also doesn't refresh the keyboard's idea of the text when a page changes it, except when the page empties it.
 
 ## Consequences

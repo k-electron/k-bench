@@ -6,6 +6,7 @@ import {
   type LaunchOptions,
 } from "../shared/launch-options.ts";
 import { REVISION_HEADER } from "../shared/state-protocol.ts";
+import type { Chats } from "./chats.ts";
 import { DirectoryError } from "./directories.ts";
 import { type Service, ServiceError } from "./service.ts";
 import { mountStatic } from "./static.ts";
@@ -70,6 +71,7 @@ function parseLaunchOptions(
 /** The JSON HTTP API. */
 export function createApp(
   service: Service,
+  chats: Chats,
   options: {
     /** The folder picker's root: Home. */
     pickerRoot: string;
@@ -226,9 +228,23 @@ export function createApp(
   app.post("/api/sessions/:id/restart", async (c) =>
     c.json(await service.restartSession(c.req.param("id"))),
   );
-  app.get("/api/sessions/:id/transcript", async (c) =>
-    c.json(await service.transcriptPage(c.req.param("id"), c.req.query("before"))),
+
+  app.get("/api/sessions/:id/chat/page", async (c) =>
+    c.json(await chats.page(c.req.param("id"), c.req.query("before"))),
   );
+  app.post("/api/sessions/:id/chat/send", async (c) => {
+    const { text, how } = await jsonBody(c.req.raw);
+    if (typeof text !== "string") throw new ServiceError("invalid", "text is required");
+    if (how !== "send" && how !== "edit") {
+      throw new ServiceError("invalid", 'how must be "send" or "edit"');
+    }
+    await chats.send(c.req.param("id"), { text, how });
+    return c.body(null, 204);
+  });
+  app.post("/api/sessions/:id/chat/stop", async (c) => {
+    await chats.stop(c.req.param("id"));
+    return c.body(null, 204);
+  });
 
   // Last, so it only answers what the API did not.
   if (options.webDir) mountStatic(app, options.webDir);

@@ -1,6 +1,6 @@
 /**
  * What Claude Code reports to k-bench to be kept (ADR-0005): the conversation each Claude
- * Session is on, with its Transcript's file, through a silent `SessionStart` hook, and each
+ * Session is on, with its transcript file, through a silent `SessionStart` hook, and each
  * Session's Model and Context used and the owner's Usage limits through its status line.
  * It owns the shell that leaves each report; `session-program.ts` places it in each launch.
  */
@@ -183,7 +183,7 @@ export class ClaudeReportIntake {
 
   /**
    * Takes in each report as it arrives, one after another, until stopped, calling
-   * `onStateChange` whenever it stores something: a new conversation or Transcript, or any
+   * `onStateChange` whenever it stores something: a new conversation or transcript file, or any
    * reading. The watches also call back now and then without a signal
    * (`TmuxDriver.watchChannel`), so a report whose signal was missed, or that couldn't be
    * stored then, is picked up later. Stopping waits for the last, after which nothing more is
@@ -221,7 +221,7 @@ export class ClaudeReportIntake {
 
   /**
    * Stores the conversation each live Claude Session reports being on, so a restart resumes
-   * it (ADR-0005), with its transcript file, so its Transcript reads it. Returns whether
+   * it (ADR-0005), with its transcript file, so its Chat reads it. Returns whether
    * either changed for any Session.
    */
   private async storeConversations(): Promise<boolean> {

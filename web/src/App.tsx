@@ -1,9 +1,7 @@
 import { DesktopTitle } from "@/components/DesktopTitle";
-import { ExtraKeys } from "@/components/ExtraKeys";
 import { PhoneMenuButton, PhoneTitle, PhoneView } from "@/components/PhoneView";
 import { Sidebar } from "@/components/Sidebar";
 import { TOP_BAR_CONTAINER } from "@/components/TopBarContextUsed";
-import { TypingKeys } from "@/components/TypingKeys";
 import { SidebarInset, SidebarProvider, useSidebar } from "@/components/ui/sidebar";
 import { WorkspaceView } from "@/components/WorkspaceView";
 import { cn } from "@/lib/utils";
@@ -33,7 +31,7 @@ export function App() {
 /**
  * The app shell. On a desktop or tablet, the sidebar beside the Open Workspace's two Panes.
  * On a phone, one Session of the Open Workspace filling the screen, under a
- * `Workspace › Session` title, with the sidebar in the Sidebar's own drawer and the extra keys.
+ * `Workspace › Session` title, with the sidebar in the Sidebar's own drawer.
  */
 function Shell() {
   const { state, actions, error } = useAppState();
@@ -44,7 +42,6 @@ function Shell() {
   const panes = usePanes(state, actions, phone);
   const { setOpenMobile } = useSidebar();
   const closeDrawer = () => setOpenMobile(false);
-  const phoneSession = panes.phone.session;
 
   /** Shows a new Session, once it is in state. */
   const openCreated = (workspaceId: string, id: string | undefined) => {
@@ -105,15 +102,15 @@ function Shell() {
         <div className="relative flex min-h-0 flex-1 flex-col">
           {state &&
             (phone ? (
-              <PhoneView panes={panes} workspaces={state.workspaces} />
+              <PhoneView
+                panes={panes}
+                workspaces={state.workspaces}
+                keyboardUp={keyboardUp}
+              />
             ) : (
               <WorkspaceView panes={panes} workspaces={state.workspaces} />
             ))}
-          {keyboardUp && phoneSession && <TypingKeys />}
         </div>
-        {phone && !keyboardUp && phoneSession && (
-          <ExtraKeys session={phoneSession} transcript={panes.phone.transcript} />
-        )}
       </SidebarInset>
     </ActionsProvider>
   );
