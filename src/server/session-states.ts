@@ -1,11 +1,12 @@
 /**
  * The Claude Session states module: Working, Waiting and Idle (see the glossary), from Claude
- * Code's hooks writing them on the tmux pane to the owner's answer, the settling to Idle and
- * the read (`docs/internals/session-states.md`).
+ * Code's hooks writing them on the tmux pane to the owner's answer, the settling to Idle, the
+ * turns Claude Code starts by itself and the read (`docs/internals/session-states.md`).
  */
 
 import type { SessionActivity, SessionKind } from "../shared/state-protocol.ts";
-import { type Hooks, mergeHooks, silentHook } from "./claude-commands.ts";
+import { ConversationFollower } from "./chat-pages.ts";
+import { type Hooks, mergeHooks, sedJsonString, silentHook } from "./claude-commands.ts";
 import {
   type ChannelWatch,
   type LiveSession,
@@ -26,6 +27,14 @@ export const ACTIVITY_CHANNEL = "kb-activity-changed";
  * a state written moments ago is never taken for a quiet one (see `settled`).
  */
 export const ACTIVITY_AT_OPTION = "@kb-activity-at";
+/**
+ * The pane option the hook of a turn's end writes the time to, in epoch seconds, and the size
+ * the conversation's transcript file had then, in bytes, as `<time>:<size>`. Claude Code
+ * starts on a queued message only once its `Stop` hooks are done, so what the file says of
+ * that is always past this size. Empty when there is no telling, or in a new conversation.
+ */
+const TURN_ENDED_OPTION = "@kb-turn-ended";
+const TURN_ENDED = /^\d+:(\d+)$/;
 
 /**
  * Matches the stdin of an event fired inside a subagent (or a teammate), which carries an
@@ -41,9 +50,13 @@ const FROM_AN_AGENT = '"agent_id"[[:space:]]*:';
  * The hook that records `activity`, and the time, on its own tmux pane in one tmux call, and
  * signals the channel, unless its stdin matches one of `ignore` (extended regexes). It is
  * silent and never fails (`silentHook`), and is plain `sh` with no `jq`. The state it writes
- * is k-bench's own word, never taken from stdin.
+ * is k-bench's own word, never taken from stdin. A hook that writes Idle also writes
+ * `TURN_ENDED_OPTION`, which is empty unless it `endsTurn`.
  */
-function activityHook(activity: SessionActivity, ignore: string[]): string {
+function activityHook(
+  activity: SessionActivity,
+  { ignore, endsTurn }: { ignore: string[]; endsTurn: boolean },
+): string {
   // With nothing to ignore there is no test at all: an empty pattern would match anything.
   const skip = ignore.length
     ? `printf '%s' "$input" | grep -Eq '${ignore.join("|")}'`
@@ -53,8 +66,20 @@ function activityHook(activity: SessionActivity, ignore: string[]): string {
     "input=$(tr -d '\\n');",
     `if ${skip}; then :;`,
     'elif [ -n "$TMUX_PANE" ]; then',
+    "ended=;",
+    ...(endsTurn
+      ? [
+          `transcript=$(printf '%s' "$input" | sed -n ${sedJsonString("transcript_path")});`,
+          // With no file it is empty. BSD `wc` pads the number with spaces.
+          `size=$(wc -c <"$transcript" | tr -d ' ');`,
+          '[ -n "$size" ] && ended=$(date +%s):$size;',
+        ]
+      : []),
     // Stamped first, so a settling never sees the new state with the old time.
     `tmux set-option -p -t "$TMUX_PANE" ${ACTIVITY_AT_OPTION} "$(date +%s)"`,
+    ...(activity === "idle"
+      ? [`\\; set-option -p -t "$TMUX_PANE" ${TURN_ENDED_OPTION} "$ended"`]
+      : []),
     `\\; set-option -p -t "$TMUX_PANE" ${ACTIVITY_OPTION} ${activity} &&`,
     `tmux wait-for -S ${ACTIVITY_CHANNEL};`,
     "fi;",
@@ -91,6 +116,8 @@ const ACTIVITY_EVENTS: {
   ignore?: string;
   /** Counts the event from a subagent too. */
   anyAgent?: true;
+  /** Claude Code goes straight on to a queued message after this event, with no hook. */
+  endsTurn?: true;
 }[] = [
   {
     event: "SessionStart",
@@ -104,16 +131,16 @@ const ACTIVITY_EVENTS: {
   { event: "PostToolUse", activity: "working" },
   { event: "PostToolUseFailure", activity: "working" },
   { event: "ElicitationResult", activity: "working" },
-  { event: "Stop", activity: "idle" },
-  { event: "StopFailure", activity: "idle" },
+  { event: "Stop", activity: "idle", endsTurn: true },
+  { event: "StopFailure", activity: "idle", endsTurn: true },
 ];
 
 /** The hooks k-bench passes for a Claude Session's state, by Claude Code hook event. */
 export function activityHooks(): Hooks {
   const each = ACTIVITY_EVENTS.map(
-    ({ event, activity, matcher, ignore, anyAgent }): Hooks => {
+    ({ event, activity, matcher, ignore, anyAgent, endsTurn = false }): Hooks => {
       const ignored = [...(anyAgent ? [] : [FROM_AN_AGENT]), ...(ignore ? [ignore] : [])];
-      const command = activityHook(activity, ignored);
+      const command = activityHook(activity, { ignore: ignored, endsTurn });
       return {
         [event]: [
           { ...(matcher ? { matcher } : {}), hooks: [{ type: "command", command }] },
@@ -131,6 +158,7 @@ export function activityHooks(): Hooks {
 export const ACTIVITY_PANE_OPTIONS: readonly string[] = [
   ACTIVITY_OPTION,
   ACTIVITY_AT_OPTION,
+  TURN_ENDED_OPTION,
 ];
 
 const ACTIVITIES: readonly SessionActivity[] = ["working", "waiting", "idle"];
@@ -185,6 +213,11 @@ export class ClaudeSessionStates {
    * of keys asks tmux one at a time, and once more after the last, so no key is dropped.
    */
   private readonly endingWaiting = new Map<string, boolean>();
+  /** Per Idle Session, its conversation since the turn that `ended` (`TURN_ENDED_OPTION`). */
+  private readonly sinceTurn = new Map<
+    string,
+    { ended: string; conversation: ConversationFollower }
+  >();
 
   constructor(tmux: TmuxDriver, options: { workingQuietMs: number }) {
     this.tmux = tmux;
@@ -193,8 +226,8 @@ export class ClaudeSessionStates {
 
   /**
    * Calls `onChange`, the "state changed" event, soon after a hook or the owner's answer
-   * changes a state (and now and then when nothing did), until stopped. Settling to Idle
-   * isn't announced: it happens in a read, which shows it.
+   * changes a state (and now and then when nothing did), until stopped. What a read puts
+   * right isn't announced, since that read shows it.
    */
   watch(onChange: () => void): ChannelWatch {
     return this.tmux.watchChannel(ACTIVITY_CHANNEL, onChange);
@@ -244,21 +277,16 @@ export class ClaudeSessionStates {
   }
 
   /**
-   * The Session's conversation shows Claude Code `started` a turn on a message it had queued,
-   * or the owner `interrupted` one, perhaps by turning down what it asked. Neither fires a
-   * hook, so an Idle Session is put right to Working, or a Working or Waiting one to Idle.
+   * The Session's conversation shows the owner interrupted a turn, perhaps by turning down
+   * what Claude Code asked. That fires no hook, so a Working or Waiting Session is put right
+   * to Idle.
    */
-  async conversationShows(
-    sessionId: string,
-    turn: "started" | "interrupted",
-  ): Promise<void> {
-    const [to, wrong]: [SessionActivity, SessionActivity[]] =
-      turn === "started" ? ["working", ["idle"]] : ["idle", ["working", "waiting"]];
-    for (const from of wrong) {
+  async interrupted(sessionId: string): Promise<void> {
+    for (const from of ["working", "waiting"] satisfies SessionActivity[]) {
       await this.tmux.setPaneOptionIf(sessionId, {
         option: ACTIVITY_OPTION,
         from,
-        to,
+        to: "idle",
         also: { option: ACTIVITY_AT_OPTION, value: String(nowInSeconds()) },
         signal: ACTIVITY_CHANNEL,
       });
@@ -266,42 +294,88 @@ export class ClaudeSessionStates {
   }
 
   /**
-   * Reads the states of `live`, the Sessions listed with `ACTIVITY_PANE_OPTIONS`. Reading is
-   * not free of effects: each Working Session that has been quiet long enough is settled to
-   * Idle first. Returns the state of any one Session as of this read.
+   * Reads the states of `live`, the Sessions listed with `ACTIVITY_PANE_OPTIONS`, whose
+   * conversations are in the files `transcriptOf` names. Reading is not free of effects, since
+   * it first puts right what no hook told of: a Working Session that has been quiet long
+   * enough is settled to Idle, and an Idle one whose Claude Code has started on a queued
+   * message is made Working. Returns the state of any one Session as of this read.
    */
-  async read(live: ReadonlyMap<string, LiveSession>): Promise<ActivityOf> {
+  async read(
+    live: ReadonlyMap<string, LiveSession>,
+    transcriptOf: (sessionId: string) => string | undefined,
+  ): Promise<ActivityOf> {
     const quietSince = nowInSeconds() - Math.ceil(this.workingQuietMs / 1000);
+    for (const id of this.sinceTurn.keys()) if (!live.has(id)) this.sinceTurn.delete(id);
     const states = new Map(
       await Promise.all(
-        [...live.values()].map(
-          async (session) =>
-            [session.id, await this.settled(session, quietSince)] as const,
-        ),
+        [...live.values()].map(async (session) => {
+          const written = writtenActivity(session.options[ACTIVITY_OPTION]);
+          let activity = written;
+          if (written === "working") activity = await this.settled(session, quietSince);
+          if (written === "idle") {
+            activity = await this.startedOnQueued(session, transcriptOf(session.id));
+          }
+          return [session.id, activity] as const;
+        }),
       ),
     );
     return ({ id, kind }) => (kind === "claude" ? (states.get(id) ?? null) : null);
   }
 
   /**
-   * The Session's state, first making it Idle if it is Working and has printed nothing, and
-   * had no state written, since `quietSince` (epoch seconds, to tmux's one-second clock):
+   * An Idle Session's state, first making it Working if its conversation, in the file at
+   * `transcript`, shows that since its last turn ended Claude Code started another on a
+   * message it had queued. `UserPromptSubmit` fired when that was sent, during the turn
+   * before, and nothing fires when the turn starts. The entry comes a moment after the turn's
+   * end, or much later when a `Stop` hook of the owner's is slow, so every read looks at what
+   * is new in the file. A state a hook wrote after the Session was listed is left alone, even
+   * another Idle: that turn is over.
+   */
+  private async startedOnQueued(
+    session: LiveSession,
+    transcript: string | undefined,
+  ): Promise<SessionActivity> {
+    const ended = session.options[TURN_ENDED_OPTION] ?? "";
+    const size = TURN_ENDED.exec(ended)?.[1];
+    if (size === undefined || transcript === undefined) return "idle";
+    let since = this.sinceTurn.get(session.id);
+    if (since?.ended !== ended || since.conversation.path !== transcript) {
+      const conversation = ConversationFollower.after(transcript, Number(size));
+      since = { ended, conversation };
+      this.sinceTurn.set(session.id, since);
+    }
+    await since.conversation.read();
+    if (since.conversation.builder.takeTurn() !== "started") return "idle";
+    const after = await this.tmux.setPaneOptionIf(session.id, {
+      option: ACTIVITY_OPTION,
+      from: "idle",
+      to: "working",
+      whileOther: { option: TURN_ENDED_OPTION, value: ended },
+      also: { option: ACTIVITY_AT_OPTION, value: String(nowInSeconds()) },
+    });
+    // Undefined when the Session has gone since it was listed.
+    return after === undefined ? "idle" : writtenActivity(after);
+  }
+
+  /**
+   * A Working Session's state, first making it Idle if it has printed nothing, and had no
+   * state written, since `quietSince` (epoch seconds, to tmux's one-second clock):
    * Claude Code fires no hook when a turn is interrupted, and a wrong Idle is better than a
    * wrong Working. The Idle is written back to tmux, so it latches: the redraws an idle
-   * Claude Code makes now and then don't bring Working back, and only a hook or the owner's
-   * key moves it on. A state a hook or key wrote after the Session was listed is left alone.
-   * Waiting never settles, since a permission prompt doesn't redraw.
+   * Claude Code makes now and then don't bring Working back, and only a hook, the
+   * owner's key or a queued message's turn moves it on. A state a hook or key wrote after the
+   * Session was listed is left alone. Waiting never settles, since a permission prompt
+   * doesn't redraw.
    */
   private async settled(
     session: LiveSession,
     quietSince: number,
   ): Promise<SessionActivity> {
-    const written = writtenActivity(session.options[ACTIVITY_OPTION]);
     const lastChange = Math.max(
       Number(session.options[ACTIVITY_AT_OPTION]) || 0,
       session.lastOutput,
     );
-    if (written !== "working" || lastChange > quietSince) return written;
+    if (lastChange > quietSince) return "working";
     const after = await this.tmux.setPaneOptionIf(session.id, {
       option: ACTIVITY_OPTION,
       from: "working",
@@ -309,6 +383,6 @@ export class ClaudeSessionStates {
       quietSince: { time: quietSince, stampedBy: ACTIVITY_AT_OPTION },
     });
     // Undefined when the Session has gone since it was listed.
-    return after === undefined ? written : writtenActivity(after);
+    return after === undefined ? "working" : writtenActivity(after);
   }
 }

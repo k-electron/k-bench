@@ -32,3 +32,8 @@ export function silentHook(...steps: string[]): string {
 export function shellWord(text: string): string {
   return `'${text.replaceAll("'", `'\\''`)}'`;
 }
+
+/** A `sed` script printing the string value of the JSON key `key` on its one line. */
+export function sedJsonString(key: string): string {
+  return `'s/.*"${key}"[[:space:]]*:[[:space:]]*"\\([^"]*\\)".*/\\1/p'`;
+}

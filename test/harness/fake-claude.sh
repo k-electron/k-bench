@@ -377,7 +377,7 @@ prompt_submit() {
 # Claude Code's Stop, once a turn has ended.
 turn_stop() {
   run_hooks Stop \
-    "$(printf '{"session_id":"%s","hook_event_name":"Stop","stop_hook_active":false}' "$id")"
+    "$(printf '{"session_id":"%s","transcript_path":"%s","hook_event_name":"Stop","stop_hook_active":false}' "$id" "$saved/$id.jsonl")"
 }
 
 # The queue operation $1 on the message $2, as Claude Code records it: `dequeue` doesn't say

@@ -107,6 +107,13 @@ export class ConversationFollower {
     this.from = from;
   }
 
+  /** Follows only what is written after `offset`, with no page first. */
+  static after(path: string, offset: number): ConversationFollower {
+    const follower = new ConversationFollower(path);
+    follower.end = offset;
+    return follower;
+  }
+
   async read(): Promise<Followed> {
     let file: FileHandle;
     try {

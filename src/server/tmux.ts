@@ -57,6 +57,8 @@ export interface PaneOptionChange {
    * seconds) and the time in the option `stampedBy` is no later.
    */
   quietSince?: { time: number; stampedBy: string };
+  /** Makes the change only if, besides, this other option has this value. */
+  whileOther?: { option: string; value: string };
   /** Another option set with the change, and before it, such as the time it was made. */
   also?: { option: string; value: string };
   /** The `wait-for` channel signalled when the change is made. */
@@ -381,7 +383,7 @@ export class TmuxDriver {
     id: string,
     change: PaneOptionChange,
   ): Promise<string | undefined> {
-    const { option, from, to, quietSince, also, signal } = change;
+    const { option, from, to, quietSince, whileOther, also, signal } = change;
     const pane = paneOf(id);
     const now = `#{${option}}`;
     const test = [
@@ -392,6 +394,7 @@ export class TmuxDriver {
             `#{e|<=:#{${quietSince.stampedBy}},${quietSince.time}}`,
           ]
         : []),
+      ...(whileOther ? [`#{==:#{${whileOther.option}},${whileOther.value}}`] : []),
     ].reduce((all, next) => `#{&&:${all},${next}}`);
     // In this order: the signal and the other option are decided while `option` still has the
     // value it changes from.
