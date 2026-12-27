@@ -1,4 +1,4 @@
-import { contextUsedView } from "@/contextUsed";
+import { showsContextUsed } from "@/contextUsed";
 import { cn } from "@/lib/utils";
 import type { SessionState, WorkspaceState } from "../../../src/shared/state-protocol.ts";
 import { SessionIcon } from "./SessionIcon";
@@ -32,7 +32,7 @@ export function DesktopTitle({
   // and the 6px gaps between them, plus, with a Model, that Model's gap and 4px margin. (The
   // cap is the Session's item's width less that room, so it never cuts a name that fits.)
   const nameCap =
-    session && contextUsedView(session)
+    session && showsContextUsed(session)
       ? session.report?.model
         ? "max-w-[calc(100%-4rem)]"
         : "max-w-[calc(100%-3.375rem)]"

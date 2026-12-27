@@ -70,8 +70,17 @@ Most of what you choose is kept on your Mac, the Host, and every Device shows it
 | The Launch options last used in the New Claude dialog     | Chat or terminal, for each Claude Session                                    |
 | The last reading of each of your Usage limits             | What you have written in each Chat and not sent                              |
 | Each Claude Session's last Model and Context used         |                                                                              |
+| Your [Settings](#settings)                                |                                                                              |
 
 Anything kept on the Host survives a restart of k-bench, a logout and a restart of the Mac. Anything kept on a Device lives in that browser's storage, and survives a reload.
+
+## Settings
+
+Settings are how k-bench itself looks and behaves. They don't change your Sessions' Launch options or Claude Code's own settings. While the Settings page is open no Session counts as viewed, so a Bell rung meanwhile stays.
+
+- **Context used**: the token counts from which [the meters](claude-code.md#see-each-sessions-model-and-context-used) turn yellow and red. They apply to every Claude Session, whatever its Model.
+
+Until you change one of your Settings, or after you reset it, it takes k-bench's default, so a later k-bench can bring you a better one.
 
 ## Stopped Sessions
 
@@ -110,7 +119,7 @@ On a narrow screen, such as a phone's, k-bench shows one Session of the Open Wor
 
 - **The drawer**, from the menu button, holds the sidebar. A Workspace you open shows its Prime if it has no Session kept on this Device, or that Session was deleted. To reach the Prime or the Worker, choose it in the drawer or the title sheet.
 - **The title sheet.** Tap the title at the top to switch between the Open Workspace's Sessions without the drawer.
-- **Dots** in the top bar: a dot on the title means another Session of this Workspace has a Bell, and a dot on the menu button means a Session of another Workspace has a Bell or is [Waiting](claude-code.md#see-what-a-claude-session-is-doing).
+- **Dots** in the top bar: a dot on the title means another Session of this Workspace has a Bell, and a dot on the menu button means a Session of another Workspace has a Bell or is [Waiting](claude-code.md#see-what-a-claude-session-is-doing). On the Settings page, which has no title to carry a dot, the menu button's stands for every Workspace.
 - The Session the Phone layout shows is kept apart from the right Pane on your desktop, so the two never fight.
 - **The on-screen keyboard** comes up only when you tap the terminal. Showing another Session, choosing a Workspace, loading the page and creating a Session leave it down, and the Extra keys still reach the Session on screen. Tapping a Link opens it in a new browser tab instead, and leaves the keyboard down.
 - **The Extra keys** along the bottom are Esc (⎋), Tab (⇥), Shift-Tab (⇤), Ctrl, the four arrows and Enter (⏎). **Ctrl** is one-shot: it applies to the next key you press, on the Extra keys or the on-screen keyboard. While the on-screen keyboard is up, only a few of the Extra keys show, in the terminal's top-right corner, with a key to close the keyboard. Close it to get Ctrl and Shift-Tab back.

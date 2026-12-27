@@ -85,6 +85,8 @@ export interface Panes {
   bellHere: boolean;
   /** The hint for the Sessions of every other Workspace, as a folded Workspace's tile has. */
   hintElsewhere: HintMarker | null;
+  /** The hint for every Session, for while none is on screen. */
+  hintAnywhere: HintMarker | null;
   /**
    * Opens a Workspace, as choosing it by name or loading the page does: makes it the Open
    * Workspace on the Host, which starts its Stopped Prime and Worker, and changes nothing
@@ -194,7 +196,7 @@ export function usePanes(
 
   const openedOnLoad = useOpenOnLoad(state, open);
   const starting = !openedOnLoad || opening > 0;
-  useLoadChores(state, workspace);
+  useLoadChores(state);
 
   useEffect(() => savePerWorkspace(DIVIDERS_KEY, dividers), [dividers]);
   useEffect(() => savePerWorkspace(KEYBOARD_PANES_KEY, keyboardPanes), [keyboardPanes]);
@@ -313,6 +315,7 @@ export function usePanes(
     hintElsewhere: hintMarker(
       (state?.workspaces ?? []).filter((w) => w !== workspace).flatMap((w) => w.sessions),
     ),
+    hintAnywhere: hintMarker((state?.workspaces ?? []).flatMap((w) => w.sessions)),
     open,
     show: (workspaceId, sessionId) => {
       if (phone) {
@@ -353,10 +356,9 @@ export function usePanes(
 
 /**
  * What runs once per page load, or as the state changes, at any size: deletes the retired
- * saved layouts, forgets what is kept for Sessions that no longer exist, and keeps the
- * browser tab's title.
+ * saved layouts, and forgets what is kept for Sessions that no longer exist.
  */
-function useLoadChores(state: State | undefined, workspace: WorkspaceState | undefined) {
+function useLoadChores(state: State | undefined) {
   useEffect(() => {
     try {
       for (const key of RETIRED_KEYS) localStorage.removeItem(key);
@@ -374,11 +376,6 @@ function useLoadChores(state: State | undefined, workspace: WorkspaceState | und
     forgetChatsOfMissing(existing);
     forgetOutboxesOfMissing(existing);
   }, [state]);
-
-  const title = workspace ? `${workspace.name} — k-bench` : "k-bench";
-  useEffect(() => {
-    document.title = title;
-  }, [title]);
 }
 
 /**

@@ -2,9 +2,11 @@ import {
   PanelLeftCloseIcon,
   PanelLeftOpenIcon,
   PlusIcon,
+  SettingsIcon,
   TriangleAlertIcon,
 } from "lucide-react";
 import type { ReactNode } from "react";
+import { cn } from "@/lib/utils";
 import { type Actions, useActions } from "@/useAppState";
 import type { LaunchOptions } from "../../../src/shared/launch-options.ts";
 import type { SessionState, State } from "../../../src/shared/state-protocol.ts";
@@ -34,6 +36,10 @@ interface SidebarProps {
   state: State | undefined;
   /** The Sessions on screen, highlighted. */
   shown: ReadonlySet<string>;
+  /** The Settings page is open. */
+  onSettings: boolean;
+  /** The gear was chosen. */
+  onOpenSettings: () => void;
   /** A Session row of the Open Workspace was chosen. */
   onOpenSession: (workspaceId: string, session: SessionState) => void;
   /** A Workspace's name was chosen. */
@@ -63,14 +69,16 @@ interface SidebarProps {
  * Sessions. Only the Open Workspace's row has the new-Session and Workspace menus. Beside
  * the Panes it collapses to a column of tiles (`collapsible="icon"`), remembered on this
  * Device by the caller; on a phone it is the Sidebar's own drawer, always expanded. The
- * owner's Usage limits sit at the very bottom of the footer: rows when expanded, rings when
- * collapsed. Opening
+ * owner's Usage limits sit at the bottom of the footer, rows when expanded and rings when
+ * collapsed, above the gear that opens Settings, which is always there. Opening
  * a Workspace or a Session, and creating one (which can open one), is up to the caller;
  * every other action comes from `useActions`.
  */
 export function Sidebar({
   state,
   shown,
+  onSettings,
+  onOpenSettings,
   onOpenSession,
   onOpenWorkspace,
   onCreateWorkspace,
@@ -94,6 +102,20 @@ export function Sidebar({
       onCreate={onCreateWorkspace}
       trigger={trigger}
     />
+  );
+
+  const gear = (
+    <IconButton
+      label="Settings"
+      aria-current={onSettings ? "page" : undefined}
+      onClick={onOpenSettings}
+      className={cn(
+        mode === "drawer" ? "size-10" : "size-8",
+        onSettings && "bg-sidebar-accent text-foreground",
+      )}
+    >
+      <SettingsIcon />
+    </IconButton>
   );
 
   const collapsedColumn = (
@@ -134,6 +156,7 @@ export function Sidebar({
           </Tooltip>
         )}
         <UsageLimitRings limits={usageLimits} />
+        {gear}
       </SidebarFooter>
     </>
   );
@@ -188,17 +211,19 @@ export function Sidebar({
           </Reorderable>
         </SidebarGroup>
       </SidebarContent>
-      {(error || usageLimits?.fiveHour || usageLimits?.weekly) && (
-        <SidebarFooter>
-          {error && (
-            <Alert variant="destructive" className="px-3 py-2">
-              <TriangleAlertIcon />
-              <AlertDescription className="text-xs">{error}</AlertDescription>
-            </Alert>
-          )}
+      <SidebarFooter className="items-start">
+        {error && (
+          <Alert variant="destructive" className="px-3 py-2">
+            <TriangleAlertIcon />
+            <AlertDescription className="text-xs">{error}</AlertDescription>
+          </Alert>
+        )}
+        {/* A column of its own, the sidebar's width, which the gear's row doesn't share. */}
+        <div className="w-full empty:hidden">
           <UsageLimitRows limits={usageLimits} />
-        </SidebarFooter>
-      )}
+        </div>
+        {gear}
+      </SidebarFooter>
     </>
   );
 

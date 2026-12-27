@@ -460,6 +460,31 @@ export class AppPage {
     await expect(this.breadcrumb(here)).toHaveAttribute("aria-current", "location");
   }
 
+  /** The gear in the sidebar, expanded or collapsed, or the phone's drawer. */
+  get settingsButton(): Locator {
+    return this.sidebar.getByRole("button", { name: "Settings", exact: true });
+  }
+
+  /** On a phone's Settings page: the dot on the Menu button, for a Bell in any Session. */
+  get menuBellOnSettings(): Locator {
+    return this.page.getByRole("img", {
+      name: `A session ${MARKER_LABELS.bell}`,
+      exact: true,
+    });
+  }
+
+  /** The Settings page's title, in the top bar; present only while Settings is open. */
+  get settingsTitle(): Locator {
+    return this.page
+      .getByRole("main")
+      .getByRole("heading", { level: 1, name: "Settings", exact: true });
+  }
+
+  /** One of the Settings page's Context used fields, in thousands of tokens. */
+  contextUsedField(name: "Yellow from" | "Red from"): Locator {
+    return this.page.getByRole("main").getByRole("textbox", { name, exact: true });
+  }
+
   /** A Usage limit's meter in the sidebar (or the phone's drawer), by name: "5-hour limit" or "Weekly limit". */
   usageLimit(name: "5-hour limit" | "Weekly limit"): Locator {
     return this.sidebar.getByRole("meter", { name, exact: true });

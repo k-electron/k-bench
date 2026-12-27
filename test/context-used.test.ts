@@ -81,7 +81,6 @@ describe("A Claude Session's Model and Context used", () => {
       model: "Opus 5.5",
       contextUsed: 42,
       tokensUsed: 84_000,
-      contextWindow: 200_000,
     });
     expect(sessionIn(read, second.session.id)?.report).toBeNull();
     expect(sessionIn(read, shell.id)?.report).toBeNull();
@@ -180,7 +179,6 @@ describe("A Claude Session's Model and Context used", () => {
       model: "Sonnet 5",
       contextUsed: 42,
       tokensUsed: 84_000,
-      contextWindow: 200_000,
     });
     terminal.run("still here?");
     await terminal.waitForOutput("claude-stub heard: still here?");
@@ -220,7 +218,6 @@ describe("A Claude Session's Model and Context used", () => {
       model: "Opus 5.5",
       contextUsed: null,
       tokensUsed: null,
-      contextWindow: 200_000,
     });
   });
 
@@ -278,7 +275,6 @@ describe("A Claude Session's Model and Context used", () => {
       model: "Opus 5.5",
       contextUsed: 55,
       tokensUsed: 110_000,
-      contextWindow: 200_000,
     };
     await pollUntil(
       async () =>

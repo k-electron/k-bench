@@ -56,6 +56,10 @@ _Avoid_: extra session, side session
 The model, effort, advisor and Focus view a Claude Session starts with. Switching model inside Claude Code changes its **Model**, not its Launch options. A Claude Session the owner made keeps its Launch options for life. A Prime or Worker gets k-bench's for its role each time it starts, so an upgrade can change them.
 _Avoid_: settings, config, flags
 
+**Settings**:
+The owner's choices about how k-bench itself looks and behaves, made on its Settings page, kept on the **Host** and shared by every **Device**. A Session's **Launch options** are not Settings, and neither are Claude Code's own settings.
+_Avoid_: preferences, options, config
+
 **Stopped**:
 The state of a Session whose program no longer exists, because it exited, or the owner logged out of the Host or restarted it. A Stopped Session can be restarted in the same folder: a shell starts fresh, and a Claude Session resumes its Claude conversation.
 _Avoid_: dead, closed, killed
@@ -97,8 +101,8 @@ The Claude model a Claude Session's Claude Code is using now. It starts as the m
 _Avoid_: launch model
 
 **Context used**:
-How full a **Claude conversation**'s context window is, as a share. It belongs to the conversation, not the Session: starting a new conversation in a Claude Session empties it, and a restart that resumes the conversation keeps it.
-_Avoid_: tokens, context window, context left
+How much a **Claude conversation** holds, counted in tokens and as a share of Claude Code's auto-compact window: the size Claude Code compacts the conversation to stay under, or the Model's whole context window when auto-compact is off. It belongs to the conversation, not the Session: starting a new conversation in a Claude Session empties it, and a restart that resumes the conversation keeps it.
+_Avoid_: context window, context left
 
 **Usage limits**:
 How much of the owner's Claude plan is used, as a share of each of two windows: the **5-hour limit** and the **Weekly limit**. They belong to the owner, not to any **Session**, and k-bench learns them only from its **Claude Sessions**.

@@ -335,9 +335,9 @@ function readUsageLimits(parsed: unknown): UsageLimitsReading {
 
 /**
  * The Model and Context used a status line input reports, and the conversation they belong
- * to: `model.display_name`, from `context_window` its `used_percentage`, `total_input_tokens`
- * (the tokens `used_percentage` counts, so taken only beside it) and `context_window_size`,
- * and `session_id`. Claude Code sends `used_percentage` as null, and 0 tokens, until a
+ * to: `model.display_name`, from `context_window` its `used_percentage` and
+ * `total_input_tokens` (the tokens `used_percentage` counts, so taken only beside it), and
+ * `session_id`. Claude Code sends `used_percentage` as null, and 0 tokens, until a
  * conversation's or a new process's first reply. A field missing, null or malformed is left
  * out; undefined when the input carries none of them.
  */
@@ -358,14 +358,12 @@ function readClaudeReport(parsed: unknown): ClaudeReading | undefined {
   };
   const contextUsed = number("used_percentage", (value) => value >= 0);
   const tokensUsed = number("total_input_tokens", (value) => value >= 0);
-  const contextWindow = number("context_window_size", (value) => value > 0);
   // The share is worked out from these tokens, so they are one measurement: Claude Code sends
   // no tokens beside a null share, before a new process's first reply.
   if (contextUsed !== undefined) {
     report.contextUsed = contextUsed;
     if (tokensUsed !== undefined) report.tokensUsed = Math.round(tokensUsed);
   }
-  if (contextWindow !== undefined) report.contextWindow = Math.round(contextWindow);
   return Object.keys(report).length > 0 ? report : undefined;
 }
 

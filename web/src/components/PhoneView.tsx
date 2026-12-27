@@ -50,19 +50,29 @@ function HintDot({
 
 /**
  * The phone's Menu button, which opens the drawer, with a dot for Waiting or a Bell in another
- * Workspace, as a folded Workspace's tile shows.
+ * Workspace, as a folded Workspace's tile shows. On Settings, where no title says what the
+ * Open Workspace's Sessions are doing, the dot is for every Session.
  */
-export function PhoneMenuButton({ panes, onOpen }: { panes: Panes; onOpen: () => void }) {
+export function PhoneMenuButton({
+  panes,
+  onSettings,
+  onOpen,
+}: {
+  panes: Panes;
+  onSettings: boolean;
+  onOpen: () => void;
+}) {
+  const hint = onSettings ? panes.hintAnywhere : panes.hintElsewhere;
   return (
     // The dot sits beside the button rather than in it, so its label stays its own.
     <span className="relative ml-2 inline-flex">
       <Button variant="ghost" size="sm" aria-label="Menu" onClick={onOpen}>
         <MenuIcon />
       </Button>
-      {panes.hintElsewhere && (
+      {hint && (
         <HintDot
-          marker={panes.hintElsewhere}
-          who="A session in another workspace"
+          marker={hint}
+          who={onSettings ? "A session" : "A session in another workspace"}
           className="pointer-events-none absolute top-1 right-1.5 ring-2 ring-background"
         />
       )}

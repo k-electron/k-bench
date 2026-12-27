@@ -5,8 +5,11 @@
  * `State-Revision` header naming the snapshot from which the change shows (see `StateFeed`
  * on the server).
  *
- * Imported by the browser too, so this file has no imports and no Node APIs.
+ * Imported by the browser too, so this file imports only types, from this folder, and uses
+ * no Node APIs.
  */
+
+import type { Settings } from "./settings.ts";
 
 /** What a Session runs: the owner's shell, or Claude Code (a Claude Session). */
 export type SessionKind = "shell" | "claude";
@@ -48,12 +51,13 @@ export interface SessionState {
 export interface ClaudeReport {
   /** The Model, by Claude Code's display name, such as "Opus 5.5". */
   model: string | null;
-  /** Context used: the share of the context window, as Claude Code reported it, 0 to 100. */
+  /**
+   * Context used as a share, 0 to 100, as Claude Code reported it: of its auto-compact
+   * window.
+   */
   contextUsed: number | null;
   /** The tokens in the context window that Context used counts. */
   tokensUsed: number | null;
-  /** The size of the context window, in tokens. */
-  contextWindow: number | null;
 }
 
 /**
@@ -107,6 +111,8 @@ export interface State {
   openWorkspaceId: string | null;
   /** The owner's Usage limits, the same on every Device. */
   usageLimits: UsageLimits;
+  /** The owner's Settings in force, k-bench's defaults filled in, the same on every Device. */
+  settings: Settings;
 }
 
 /**
