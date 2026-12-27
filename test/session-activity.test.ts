@@ -77,6 +77,7 @@ async function bootOnQueuedTurn(options = {}, config: Partial<InstanceConfig> = 
   const claude = await server.createClaudeSession(workspace.id);
   const terminal = await server.openTerminal(claude.id);
   await terminal.waitForOutput("made-up mode on");
+  // No Chat is open: this only types into the terminal.
   await send(server, claude.id, "think");
   await waitForActivity(server, claude.id, "working");
   await send(server, claude.id, "one more thing");
@@ -112,17 +113,7 @@ describe("A Claude Session's state", () => {
   });
 
   it("is Working when Claude Code starts on a queued message by itself, and Idle once that turn ends", async () => {
-    const { instance, server, workspace } = await boot();
-    showPromptBox(instance.config.claudeProgram);
-    const claude = await server.createClaudeSession(workspace.id);
-    const terminal = await server.openTerminal(claude.id);
-    await terminal.waitForOutput("made-up mode on");
-    // No Chat is open: this only types into the terminal.
-    await send(server, claude.id, "think");
-    await waitForActivity(server, claude.id, "working");
-    await send(server, claude.id, "one more thing");
-    await send(server, claude.id, "finish");
-    await terminal.waitForOutput("claude-stub finished");
+    const { server, claude } = await bootOnQueuedTurn();
 
     await waitForActivity(server, claude.id, "working");
 
@@ -148,7 +139,7 @@ describe("A Claude Session's state", () => {
     const { server, claude } = await bootOnQueuedTurn(NO_POLL, QUICK_SETTLE);
     await waitForActivity(server, claude.id, "working");
 
-    // The owner interrupts the turn, which no hook reports.
+    // The turn prints nothing, so it settles.
     await waitForActivity(server, claude.id, "idle");
 
     for (let read = 0; read < 5; read++) {
