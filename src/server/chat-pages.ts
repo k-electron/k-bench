@@ -83,15 +83,19 @@ function pageOf(path: string, builder: ChatBuilder, start: number): ChatPage {
 export type Followed =
   /** The latest page, to replace what came before; `resumed` when it starts at `from`. */
   | { kind: "page"; page: ChatPage; resumed: boolean }
-  /** Lines were added since, which changed the builder's turns or queue. */
-  | { kind: "added" }
+  /**
+   * Lines were added since, which changed the builder's turns or queue. `turn` is what they
+   * say of the Session's turn that no hook does.
+   */
+  | { kind: "added"; turn: "started" | "interrupted" | undefined }
   | { kind: "nothing" };
 
 /**
  * Follows the conversation in the file at `path`: its latest page first, or the one starting
  * at the cursor `from` if that still reaches into it, then each line as Claude Code writes
  * it. A file that isn't there is a conversation with no messages yet, since Claude Code
- * writes it only once the first one is sent. A file that shrank is read afresh.
+ * writes it only once the first one is sent. A file that shrank is read afresh. Reads may
+ * overlap: each waits for the one before, so a line is only ever added once.
  */
 export class ConversationFollower {
   /** The turns since the page's start, once a page has been read. */
@@ -101,6 +105,8 @@ export class ConversationFollower {
   /** How far the file has been read, to the end of a whole line; undefined before the page. */
   private end: number | undefined;
   private unreadable = false;
+  /** The last read asked for, settled once it is done. */
+  private reading: Promise<unknown> = Promise.resolve();
 
   constructor(path: string, from?: string) {
     this.path = path;
@@ -114,7 +120,13 @@ export class ConversationFollower {
     return follower;
   }
 
-  async read(): Promise<Followed> {
+  read(): Promise<Followed> {
+    const read = this.reading.then(() => this.readOn());
+    this.reading = read.catch(() => undefined);
+    return read;
+  }
+
+  private async readOn(): Promise<Followed> {
     let file: FileHandle;
     try {
       file = await open(this.path, "r");
@@ -133,7 +145,7 @@ export class ConversationFollower {
         return await this.readPage(file, size);
       if (size === this.end) return { kind: "nothing" };
       return (await this.addLines(file, this.end, size))
-        ? { kind: "added" }
+        ? { kind: "added", turn: this.builder.takeTurn() }
         : { kind: "nothing" };
     } catch {
       return this.cannotRead();

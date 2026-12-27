@@ -5,7 +5,12 @@ import { showPromptBox } from "./harness/fake-claude.ts";
 import { createTestInstance, type State, type TestServer } from "./harness/instance.ts";
 import { send } from "./harness/open-chat.ts";
 import { pollUntil } from "./harness/poll.ts";
-import { attachedClientCount, typeIntoSession } from "./harness/tmux.ts";
+import {
+  allowOptionChanges,
+  attachedClientCount,
+  failOptionChanges,
+  typeIntoSession,
+} from "./harness/tmux.ts";
 
 // A Claude Session is Working while Claude Code is in a turn, Waiting while it asks the
 // owner something, and Idle once the turn ends. The fake Claude Code runs k-bench's hooks as
@@ -62,6 +67,25 @@ async function waitForActivity(
   });
 }
 
+/**
+ * A Claude Session whose turn has just ended, and whose Claude Code has started on a queued
+ * message by itself. Nothing has read its state since.
+ */
+async function bootOnQueuedTurn(options = {}, config: Partial<InstanceConfig> = {}) {
+  const { instance, server, workspace } = await boot(options, config);
+  showPromptBox(instance.config.claudeProgram);
+  const claude = await server.createClaudeSession(workspace.id);
+  const terminal = await server.openTerminal(claude.id);
+  await terminal.waitForOutput("made-up mode on");
+  // No Chat is open: this only types into the terminal.
+  await send(server, claude.id, "think");
+  await waitForActivity(server, claude.id, "working");
+  await send(server, claude.id, "one more thing");
+  await send(server, claude.id, "finish");
+  await terminal.waitForOutput("claude-stub finished");
+  return { instance, server, claude };
+}
+
 describe("A Claude Session's state", () => {
   it("is Idle when launched, Working in a turn and Idle once it is answered, each pushed at once", async () => {
     const { server, workspace } = await boot(NO_POLL);
@@ -89,17 +113,7 @@ describe("A Claude Session's state", () => {
   });
 
   it("is Working when Claude Code starts on a queued message by itself, and Idle once that turn ends", async () => {
-    const { instance, server, workspace } = await boot();
-    showPromptBox(instance.config.claudeProgram);
-    const claude = await server.createClaudeSession(workspace.id);
-    const terminal = await server.openTerminal(claude.id);
-    await terminal.waitForOutput("made-up mode on");
-    // No Chat is open: this only types into the terminal.
-    await send(server, claude.id, "think");
-    await waitForActivity(server, claude.id, "working");
-    await send(server, claude.id, "one more thing");
-    await send(server, claude.id, "finish");
-    await terminal.waitForOutput("claude-stub finished");
+    const { server, claude } = await bootOnQueuedTurn();
 
     await waitForActivity(server, claude.id, "working");
 
@@ -109,6 +123,37 @@ describe("A Claude Session's state", () => {
     for (let read = 0; read < 5; read++) {
       expect(activityOf(await server.state(), claude.id)).toBe("idle");
     }
+  });
+
+  it("is Working in every one of many reads at once, when Claude Code starts on a queued message", async () => {
+    const { server, claude } = await bootOnQueuedTurn(NO_POLL);
+
+    const states = await Promise.all(Array.from({ length: 10 }, () => server.state()));
+
+    expect(states.map((state) => activityOf(state, claude.id))).toEqual(
+      states.map(() => "working"),
+    );
+  });
+
+  it("stays Idle once a queued message's turn has settled, however often it is read", async () => {
+    const { server, claude } = await bootOnQueuedTurn(NO_POLL, QUICK_SETTLE);
+    await waitForActivity(server, claude.id, "working");
+
+    // The turn prints nothing, so it settles.
+    await waitForActivity(server, claude.id, "idle");
+
+    for (let read = 0; read < 5; read++) {
+      expect(activityOf(await server.state(), claude.id)).toBe("idle");
+    }
+  });
+
+  it("is Working on a queued message at the next read, when tmux refused to be told at the last", async () => {
+    const { instance, server, claude } = await bootOnQueuedTurn(NO_POLL);
+    failOptionChanges(instance.config.tmuxSocket);
+    expect((await server.request("/api/state")).status).toBe(500);
+    allowOptionChanges(instance.config.tmuxSocket);
+
+    expect(activityOf(await server.state(), claude.id)).toBe("working");
   });
 
   it("is Idle in a new conversation", async () => {

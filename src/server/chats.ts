@@ -262,7 +262,9 @@ export class OpenChat {
     }
     if (read.kind !== "nothing") {
       this.tellIfNew({ type: "queued", messages: builder.queued });
-      if (builder.takeTurn() === "interrupted") await this.source.interrupted();
+    }
+    if (read.kind === "added" && read.turn === "interrupted") {
+      await this.source.interrupted();
     }
   }
 

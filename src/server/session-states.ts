@@ -204,6 +204,20 @@ function isOnlyMouseReports(data: string): boolean {
   );
 }
 
+/** A turn Claude Code started on a queued message. */
+interface QueuedTurn {
+  /** The one write that makes the Session Working for it, if tried and not failed. */
+  madeWorking: Promise<unknown> | undefined;
+}
+
+/** A Session's conversation since the turn that `ended` (`TURN_ENDED_OPTION`). */
+interface SinceTurn {
+  ended: string;
+  conversation: ConversationFollower;
+  /** The last one found since, until it is known to be over. */
+  queuedTurn?: QueuedTurn;
+}
+
 export class ClaudeSessionStates {
   private readonly tmux: TmuxDriver;
   /** How long a Working Session prints nothing before it settles to Idle. */
@@ -213,11 +227,8 @@ export class ClaudeSessionStates {
    * of keys asks tmux one at a time, and once more after the last, so no key is dropped.
    */
   private readonly endingWaiting = new Map<string, boolean>();
-  /** Per Idle Session, its conversation since the turn that `ended` (`TURN_ENDED_OPTION`). */
-  private readonly sinceTurn = new Map<
-    string,
-    { ended: string; conversation: ConversationFollower }
-  >();
+  /** Per Session read while Idle, what came since its last turn ended. */
+  private readonly sinceTurn = new Map<string, SinceTurn>();
 
   constructor(tmux: TmuxDriver, options: { workingQuietMs: number }) {
     this.tmux = tmux;
@@ -329,7 +340,8 @@ export class ClaudeSessionStates {
    * before, and nothing fires when the turn starts. The entry comes a moment after the turn's
    * end, or much later when a `Stop` hook of the owner's is slow, so every read looks at what
    * is new in the file. A state a hook wrote after the Session was listed is left alone, even
-   * another Idle: that turn is over.
+   * another Idle: that turn is over. Reads that overlap share what was found, and the one
+   * write that makes the Session Working.
    */
   private async startedOnQueued(
     session: LiveSession,
@@ -344,17 +356,38 @@ export class ClaudeSessionStates {
       since = { ended, conversation };
       this.sinceTurn.set(session.id, since);
     }
-    await since.conversation.read();
-    if (since.conversation.builder.takeTurn() !== "started") return "idle";
-    const after = await this.tmux.setPaneOptionIf(session.id, {
-      option: ACTIVITY_OPTION,
-      from: "idle",
-      to: "working",
-      whileOther: { option: TURN_ENDED_OPTION, value: ended },
-      also: { option: ACTIVITY_AT_OPTION, value: String(nowInSeconds()) },
-    });
-    // Undefined when the Session has gone since it was listed.
-    return after === undefined ? "idle" : writtenActivity(after);
+    const read = await since.conversation.read();
+    if (read.kind === "added" && read.turn) {
+      since.queuedTurn = read.turn === "started" ? { madeWorking: undefined } : undefined;
+    }
+    // The file was replaced, and what it told of went with it.
+    if (read.kind === "page" && read.page.status === "ok") since.queuedTurn = undefined;
+    const { queuedTurn } = since;
+    if (!queuedTurn) return "idle";
+    queuedTurn.madeWorking ??= this.tmux
+      .setPaneOptionIf(session.id, {
+        option: ACTIVITY_OPTION,
+        from: "idle",
+        to: "working",
+        whileOther: { option: TURN_ENDED_OPTION, value: ended },
+        also: { option: ACTIVITY_AT_OPTION, value: String(nowInSeconds()) },
+      })
+      .catch((error) => {
+        // The next read tries again.
+        queuedTurn.madeWorking = undefined;
+        throw error;
+      });
+    await queuedTurn.madeWorking;
+    // This Session may have been listed before another read made it Working, or after that
+    // turn settled, so tmux is asked which. It is Idle too when the Session has gone.
+    const activity = writtenActivity(
+      await this.tmux.paneOption(session.id, ACTIVITY_OPTION),
+    );
+    // The turn is over, so later reads needn't ask.
+    if (activity === "idle" && since.queuedTurn === queuedTurn) {
+      since.queuedTurn = undefined;
+    }
+    return activity;
   }
 
   /**

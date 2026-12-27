@@ -412,6 +412,17 @@ export class TmuxDriver {
     }
   }
 
+  /** The value of a pane option of the Session, or undefined when the Session has gone. */
+  async paneOption(id: string, option: string): Promise<string | undefined> {
+    try {
+      const format = `#{${option}}`;
+      return (await this.run(["display-message", "-p", "-t", paneOf(id), format])).trim();
+    } catch (error) {
+      if (isNoSuchSession(error)) return undefined;
+      throw error;
+    }
+  }
+
   /**
    * What the Session's program shows, whatever History a client is scrolled to, and the
    * values of its pane options `options`; undefined when the Session isn't running.
