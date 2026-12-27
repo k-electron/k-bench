@@ -1,5 +1,5 @@
 import { pollUntil } from "./poll.ts";
-import { pressEnterInSession, typeIntoSession } from "./tmux.ts";
+import { pressEnterInSession, sessionSizes, typeIntoSession } from "./tmux.ts";
 
 /** A shell command that prints `tag=<cols>x<rows>`: the size the program sees. */
 export function sizeProbe(tag: string): string {
@@ -46,7 +46,18 @@ export async function waitForSize(
   sessionId: string,
   size: string,
 ): Promise<void> {
-  await pollUntil(async () => (await sizeSeen(viewer, socket, sessionId)) === size, {
-    description: `the program to see ${size}`,
-  });
+  const answers: string[] = [];
+  await pollUntil(
+    async () => {
+      const answer = await sizeSeen(viewer, socket, sessionId);
+      answers.push(answer);
+      return answer === size;
+    },
+    {
+      // Tells apart a window k-bench never sized, a pane tmux never passed the size to,
+      // and a program that reports a size its terminal doesn't have.
+      description: () =>
+        `the program to see ${size}; it answered ${answers.length} times, last ${answers.slice(-3).join(", ")}; ${sessionSizes(socket, sessionId)}`,
+    },
+  );
 }
