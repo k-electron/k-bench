@@ -17,7 +17,7 @@ Tests live in `test/`; the harness is in `test/harness/`.
 - Sessions run the owner's real login shell, but each instance gives its shells a `ZDOTDIR` of their own whose `.zshrc` only unsets `HISTFILE`. So test shells read neither the owner's `~/.zshrc` nor their history, and keep none. Shared, zsh's history-file lock made shells starting while others exited wait up to 10 seconds, and test commands landed in the owner's history.
 - `pollUntil()` waits for outcomes.
 - `old-store.ts` writes a store as an older k-bench left it (`writeOldStore(instance, version, sql)`), for tests of the upgrade.
-- `tmux.ts` reaches a test instance's tmux server directly: it kills it (a Host reboot), plants a tmux session the store does not know, lists the sessions and running clients, types into a Session with no terminal attached (how a test rings a Bell nobody watches) and counts the clients attached to a Session. It refuses any socket not named `kb-test-*`.
+- `tmux.ts` reaches a test instance's tmux server directly: it kills it (a Host reboot), plants a tmux session the store does not know, lists the sessions and running clients, types into a Session with no terminal attached (how a test rings a Bell nobody watches), makes window resizes fail, kills one Session and counts the clients attached to a Session. It refuses any socket not named `kb-test-*`.
 - `attachments.ts` boots the `Attachments` module over a running Session, with a `RecordingViewer` and a Session lookup the test can hold pending, for the terminal-lifecycle races the WebSocket can't time.
 
 ### The real Helper

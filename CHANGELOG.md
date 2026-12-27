@@ -6,6 +6,10 @@ Add notes under Unreleased as you change things. `pnpm release <version>` moves 
 
 ## [Unreleased]
 
+### Fixed
+
+- When resizing a Session's window fails, k-bench now logs it and tries again the next time you type or turn to the Session, instead of leaving it at the wrong size.
+
 ## [0.13.2] - 2026-12-26
 
 ### Added

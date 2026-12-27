@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import {
   allowTimeToMisbehave,
   bootAttachments,
@@ -7,7 +7,14 @@ import {
 } from "./harness/attachments.ts";
 import { pollUntil } from "./harness/poll.ts";
 import { echoCommand } from "./harness/terminal.ts";
-import { tmuxClientProcessCount, tmuxSessionNames } from "./harness/tmux.ts";
+import {
+  allowResizes,
+  failResizes,
+  killTmuxSession,
+  tmuxClientProcessCount,
+  tmuxSessionNames,
+} from "./harness/tmux.ts";
+import { waitForSize } from "./harness/window-size.ts";
 
 const SIZE = { cols: 120, rows: 30 };
 
@@ -127,6 +134,86 @@ describe("Attachments", () => {
       );
 
       expect(elapsed).toBeLessThan(MAX_INPUT_DELAY_MS);
+    });
+  });
+
+  describe("when tmux fails to resize the window", () => {
+    /** What the module logs as an error, kept off the test's output. */
+    function loggedErrors() {
+      const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+      onTestFinished(() => errors.mockRestore());
+      return errors;
+    }
+
+    it("logs it, and tries again when the owner types", async () => {
+      const errors = loggedErrors();
+      const { attachments, sessionId, socket } = await bootAttachments();
+      const viewer = new RecordingViewer();
+      const terminal = attachments.attach(sessionId, SIZE, viewer);
+      failResizes(socket);
+      terminal.claim();
+      await pollUntil(() => errors.mock.calls.length > 0, {
+        description: "the failed resize to be logged",
+      });
+      allowResizes(socket);
+
+      terminal.input(`${echoCommand("typed-after-2b6f")}\r`);
+
+      await viewer.waitForOutput("typed-after-2b6f");
+      await waitForSize(viewer, socket, sessionId, "120x30");
+    });
+
+    it("tries again on a later key when it was typing that took the window", async () => {
+      loggedErrors();
+      const { attachments, sessionId, socket } = await bootAttachments();
+      const viewer = new RecordingViewer();
+      const terminal = attachments.attach(sessionId, SIZE, viewer);
+      failResizes(socket);
+      // Held back half a second for a size that never comes, then let in.
+      terminal.input(`${echoCommand("typed-failing-91cd")}\r`);
+      await viewer.waitForOutput("typed-failing-91cd");
+      allowResizes(socket);
+
+      terminal.input(`${echoCommand("typed-later-44ea")}\r`);
+
+      await viewer.waitForOutput("typed-later-44ea");
+      await waitForSize(viewer, socket, sessionId, "120x30");
+    });
+
+    it("holds typing back only once while resizing keeps failing", async () => {
+      loggedErrors();
+      const { attachments, sessionId, socket } = await bootAttachments();
+      const viewer = new RecordingViewer();
+      const terminal = attachments.attach(sessionId, SIZE, viewer);
+      failResizes(socket);
+      terminal.input(`${echoCommand("held-once-7f12")}\r`);
+      await viewer.waitForOutput("held-once-7f12");
+
+      // Turning to the Session again, and each key after that, must not start a new wait.
+      terminal.claim();
+      for (const marker of ["not-held-a83c", "not-held-e05b"]) {
+        const elapsed = await timeUntilShellRuns(viewer, marker, () =>
+          terminal.input(`${echoCommand(marker)}\r`),
+        );
+        expect(elapsed).toBeLessThan(MAX_INPUT_DELAY_MS);
+      }
+    });
+
+    it("logs nothing when the Session has gone", async () => {
+      const errors = loggedErrors();
+      const { attachments, sessionId, socket } = await bootAttachments();
+      const viewer = new RecordingViewer();
+      const terminal = attachments.attach(sessionId, SIZE, viewer);
+      terminal.input(`${echoCommand("shell-up-d3a0")}\r`);
+      await viewer.waitForOutput("shell-up-d3a0");
+
+      // Resized before the module can hear that the Session has gone.
+      killTmuxSession(socket, sessionId);
+      terminal.resize(100, 40);
+
+      expect(await viewer.waitForEnd()).toBe("session-ended");
+      await allowTimeToMisbehave();
+      expect(errors).not.toHaveBeenCalled();
     });
   });
 
