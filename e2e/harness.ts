@@ -376,13 +376,14 @@ export class AppPage {
     await expect(async () => {
       const tag = `size${++this.sizeProbes}`;
       await terminal.getByRole("textbox", { name: "Terminal input" }).focus();
-      await this.page.keyboard.type(`echo "${tag}=$(tput cols)x$(tput lines)"`);
+      // The `;` ends the answer: `textContent` joins rows with nothing between them.
+      await this.page.keyboard.type(`echo "${tag}=$(tput cols)x$(tput lines);"`);
       await this.page.keyboard.press("Enter");
-      await expect(terminal).toContainText(new RegExp(`${tag}=\\d+x\\d+`), {
+      await expect(terminal).toContainText(new RegExp(`${tag}=\\d+x\\d+;`), {
         timeout: 2_000,
       });
       const text = (await terminal.textContent()) ?? "";
-      const [, cols, rows] = new RegExp(`${tag}=(\\d+)x(\\d+)`).exec(text) ?? [];
+      const [, cols, rows] = new RegExp(`${tag}=(\\d+)x(\\d+);`).exec(text) ?? [];
       size = { cols: Number(cols), rows: Number(rows) };
     }).toPass({ timeout: 10_000 });
     return size;
