@@ -1,7 +1,7 @@
 /**
  * The owner's Settings: the one definition of their shape, k-bench's defaults and what each
- * may be, used by the server and the browser. Token counts are in tokens (150000); only the
- * Settings page's fields use thousands.
+ * may be, used by the server and the browser. Token counts are stored and sent in tokens
+ * (150000); thousands are only what the owner reads and types.
  *
  * Imported by the browser too, so this file has no imports and no Node APIs.
  */
@@ -13,6 +13,9 @@ export interface ContextUsedSetting {
   /** And red from this many. */
   redFrom: number;
 }
+
+/** A pair as it arrives, before `checkContextUsed` says it can be saved. */
+export type UncheckedContextUsed = Record<keyof ContextUsedSetting, unknown>;
 
 /** The values in force: what the owner chose, else k-bench's default. */
 export interface Settings {
@@ -40,10 +43,9 @@ export function isContextUsedTokens(value: unknown): value is number {
  * Why a pair can't be saved: which of the two isn't a token count, or, when both are, that
  * yellow isn't below red. Nothing wrong with it gives the pair.
  */
-export function checkContextUsed(pair: {
-  yellowFrom: unknown;
-  redFrom: unknown;
-}):
+export function checkContextUsed(
+  pair: UncheckedContextUsed,
+):
   | { setting: ContextUsedSetting }
   | { notTokens: Array<keyof ContextUsedSetting> }
   | { notBelow: true } {

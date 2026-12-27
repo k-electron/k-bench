@@ -4,9 +4,11 @@ import { basename, dirname, resolve } from "node:path";
 import { DEFAULT_LAUNCH_OPTIONS, type LaunchOptions } from "../shared/launch-options.ts";
 import { sessionsByRole } from "../shared/session-roles.ts";
 import {
+  CONTEXT_USED_TOKENS,
   type ContextUsedSetting,
   checkContextUsed,
   DEFAULT_SETTINGS,
+  type UncheckedContextUsed,
 } from "../shared/settings.ts";
 import type { RightPaneState, SessionRole, State } from "../shared/state-protocol.ts";
 import { type FolderAccess, listDirectories } from "./directories.ts";
@@ -525,15 +527,13 @@ export class Service {
   }
 
   /** Saves when Context used turns yellow and red, in tokens; refuses a pair that can't be. */
-  setContextUsedSetting(pair: {
-    yellowFrom: unknown;
-    redFrom: unknown;
-  }): ContextUsedSetting {
+  setContextUsedSetting(pair: UncheckedContextUsed): ContextUsedSetting {
     const checked = checkContextUsed(pair);
     if ("notTokens" in checked) {
+      const { min, max } = CONTEXT_USED_TOKENS;
       throw new ServiceError(
         "invalid",
-        "Yellow and red must each be a whole number of thousands of tokens, from 1,000 to 1,000,000",
+        `Yellow and red must each be a whole number of thousands of tokens, from ${min.toLocaleString("en-US")} to ${max.toLocaleString("en-US")}`,
       );
     }
     if ("notBelow" in checked) {

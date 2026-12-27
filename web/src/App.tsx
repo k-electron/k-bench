@@ -123,7 +123,11 @@ function Shell() {
             )}
           >
             {phone && (
-              <PhoneMenuButton panes={panes} onOpen={() => setOpenMobile(true)} />
+              <PhoneMenuButton
+                panes={panes}
+                onSettings={onSettings}
+                onOpen={() => setOpenMobile(true)}
+              />
             )}
             {onSettings ? (
               <h1 className="px-2 text-sm font-medium">Settings</h1>

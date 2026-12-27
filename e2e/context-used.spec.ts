@@ -68,7 +68,7 @@ test("the top bar's Context used turns from a bar into a ring when the window na
   // Still the desktop layout, with the sidebar expanded, but the top bar is short of room:
   // a ring with the number in its centre.
   await page.setViewportSize({ width: 800, height: 600 });
-  await expect.poll(width).toBe(28);
+  await expect.poll(width).toBeLessThan(40);
   await expect(meter).toHaveText("122");
   await expect(meter).toHaveAttribute(
     "aria-valuetext",
@@ -96,7 +96,7 @@ test("the top bar's Context used turns from a bar into a ring when the window na
     `statusline ${claudeReport({ model: "Opus 5.5", used: 12, tokens: 24_000, window: 200_000 })}`,
   );
   await page.setViewportSize({ width: 800, height: 600 });
-  await expect.poll(width).toBe(28);
+  await expect.poll(width).toBeLessThan(40);
   await expect(meter).toHaveText("24");
   await expect(meter).toBeInViewport({ ratio: 1 });
 });

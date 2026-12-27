@@ -21,6 +21,10 @@ test("the gear in the phone's drawer opens Settings, closing the drawer; choosin
   await expect(app.terminal("Prime")).toHaveCount(0);
   await expect(app.contextUsedField("Yellow from")).toHaveValue("150");
 
+  // No title shows what rings meanwhile, so the Menu button's dot stands for every Session.
+  await kbench.ringBell("Prime");
+  await expect(app.menuBellOnSettings).toBeVisible();
+
   await app.openDrawer();
   await app.session("Prime").tap();
   await expect(app.terminal("Prime")).toBeVisible();

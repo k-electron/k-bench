@@ -14,10 +14,10 @@ async function reportingPrime(app: AppPage, kbench: Kbench, tokens: number) {
   await expect(app.paneContextUsed("left")).toHaveText(String(tokens / 1000));
 }
 
-/** Whether the meter in the left Pane, or the sidebar, says it is yellow, red or neither. */
-function level(level: "yellow" | "red" | "neutral", tokens = 184) {
+/** The value text of a meter on `reportingPrime`'s 184k tokens, at a level. */
+function valueText(level: "yellow" | "red" | "neutral") {
   const said = level === "neutral" ? "" : `, ${level}`;
-  return `${tokens}k tokens, 46% used${said}, Opus 5.6`;
+  return `184k tokens, 46% used${said}, Opus 5.6`;
 }
 
 test("the gear opens Settings from the sidebar, expanded or collapsed; a reload stays, Back leaves, and so does choosing a Workspace or Session", async ({
@@ -83,7 +83,7 @@ test("a saved pair recolours meters and fields on every Device, waits for the tw
   await reportingPrime(app, kbench, 184_000);
   await expect(app.paneContextUsed("left")).toHaveAttribute(
     "aria-valuetext",
-    level("yellow"),
+    valueText("yellow"),
   );
   await otherDevice.settingsButton.click();
   await app.settingsButton.click();
@@ -98,7 +98,7 @@ test("a saved pair recolours meters and fields on every Device, waits for the tw
   await expect(yellow).toHaveAttribute("aria-invalid", "true");
   await expect(app.sessionContextUsed("Prime")).toHaveAttribute(
     "aria-valuetext",
-    level("yellow"),
+    valueText("yellow"),
   );
   await expect(otherDevice.contextUsedField("Yellow from")).toHaveValue("150");
 
@@ -109,7 +109,7 @@ test("a saved pair recolours meters and fields on every Device, waits for the tw
   for (const device of [app, otherDevice]) {
     await expect(device.sessionContextUsed("Prime")).toHaveAttribute(
       "aria-valuetext",
-      level("neutral"),
+      valueText("neutral"),
     );
   }
   await expect(otherDevice.contextUsedField("Yellow from")).toHaveValue("300");
@@ -123,7 +123,7 @@ test("a saved pair recolours meters and fields on every Device, waits for the tw
   await otherDevice.contextUsedField("Red from").press("Tab");
   await expect(app.sessionContextUsed("Prime")).toHaveAttribute(
     "aria-valuetext",
-    level("red"),
+    valueText("red"),
   );
   await expect(yellow).toHaveValue("100");
   await expect(red).toHaveValue("12a");
@@ -144,7 +144,7 @@ test("a saved pair recolours meters and fields on every Device, waits for the tw
   await expect(otherDevice.contextUsedField("Yellow from")).toHaveValue("150");
   await expect(app.sessionContextUsed("Prime")).toHaveAttribute(
     "aria-valuetext",
-    level("yellow"),
+    valueText("yellow"),
   );
 
   // Typing not saved is dropped on leaving the page.
@@ -175,4 +175,42 @@ test("a Bell rung in the Session that was on screen shows while Settings is open
   await expect(app.terminalIn("right", "session 1")).toBeVisible();
   await expect(app.bellBadge("session 1")).toHaveCount(0);
   await expect(app.chatInput("Prime")).toHaveValue("not sent yet");
+});
+
+test("a value retyped while the last is on its way is saved after it, and a message about the pair goes once it fits", async ({
+  app,
+  otherDevice,
+  page,
+}) => {
+  await app.settingsButton.click();
+  await otherDevice.settingsButton.click();
+  const yellow = app.contextUsedField("Yellow from");
+  const held: Array<() => void> = [];
+  await page.route("**/api/settings/context-used", async (route) => {
+    await new Promise<void>((release) => held.push(release));
+    await route.continue();
+  });
+
+  // Back to what was in force, before the Host has the value between: it still counts.
+  await yellow.fill("160");
+  await yellow.press("Enter");
+  await expect.poll(() => held.length).toBe(1);
+  await yellow.fill("150");
+  await yellow.press("Enter");
+  held[0]?.();
+  await expect.poll(() => held.length).toBe(2);
+  held[1]?.();
+  await expect(otherDevice.contextUsedField("Yellow from")).toHaveValue("150");
+  await expect(yellow).toHaveValue("150");
+
+  // Another Device raises red over the refused yellow: it fits now, so nothing says it
+  // doesn't, though it is saved only on Enter or leaving the field.
+  await yellow.fill("300");
+  await yellow.press("Enter");
+  await expect(app.page.getByRole("alert")).toHaveText("Yellow must be below red.");
+  await otherDevice.contextUsedField("Red from").fill("500");
+  await otherDevice.contextUsedField("Red from").press("Enter");
+  await expect(app.contextUsedField("Red from")).toHaveValue("500");
+  await expect(app.page.getByRole("alert")).toHaveCount(0);
+  await expect(yellow).toHaveValue("300");
 });

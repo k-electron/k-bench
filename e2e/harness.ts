@@ -465,6 +465,14 @@ export class AppPage {
     return this.sidebar.getByRole("button", { name: "Settings", exact: true });
   }
 
+  /** On a phone's Settings page: the dot on the Menu button, for a Bell in any Session. */
+  get menuBellOnSettings(): Locator {
+    return this.page.getByRole("img", {
+      name: `A session ${MARKER_LABELS.bell}`,
+      exact: true,
+    });
+  }
+
   /** The Settings page's title, in the top bar; present only while Settings is open. */
   get settingsTitle(): Locator {
     return this.page

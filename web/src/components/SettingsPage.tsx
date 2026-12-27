@@ -6,10 +6,16 @@ import {
   CONTEXT_USED_TOKENS,
   type ContextUsedSetting,
   checkContextUsed,
+  DEFAULT_SETTINGS,
 } from "../../../src/shared/settings.ts";
 import { Button } from "./ui/button";
 import { Field, FieldError, FieldLabel } from "./ui/field";
-import { Input } from "./ui/input";
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupInput,
+  InputGroupText,
+} from "./ui/input-group";
 
 type Name = keyof ContextUsedSetting;
 
@@ -52,31 +58,46 @@ function ContextUsedSection() {
   const [errors, setErrors] = useState<Partial<Record<Name, string>>>({});
   /** Why the last save or reset failed. */
   const [failure, setFailure] = useState<string>();
-  /** The pair on its way to the Host, so leaving a field after Enter doesn't send it again. */
-  const sending = useRef<string>(undefined);
+  /** The pair the Host will hold once the last change sent lands, while one is on its way. */
+  const pending = useRef<ContextUsedSetting>(undefined);
+  /** The changes sent so far, so each goes after the one before and they land in order. */
+  const changes = useRef<Promise<unknown>>(Promise.resolve());
 
   const shown = (name: Name) => typed[name] ?? inThousands(saved[name]);
 
-  const run = async (change: () => Promise<void>): Promise<boolean> => {
-    setFailure(undefined);
-    try {
-      await change();
-      return true;
-    } catch (error) {
-      setFailure(error instanceof ApiError ? error.message : "Couldn't save. Try again.");
-      return false;
-    }
+  /** The pair as the fields have it, over `base` where nothing is typed. */
+  const typedPair = (base: ContextUsedSetting) => ({
+    yellowFrom:
+      typed.yellowFrom === undefined ? base.yellowFrom : typedTokens(typed.yellowFrom),
+    redFrom: typed.redFrom === undefined ? base.redFrom : typedTokens(typed.redFrom),
+  });
+
+  /** Makes a change that leaves `next` in force, and says whether the Host took it. */
+  const send = async (next: ContextUsedSetting, change: () => Promise<void>) => {
+    pending.current = next;
+    const sent = changes.current.then(async () => {
+      setFailure(undefined);
+      try {
+        await change();
+        return true;
+      } catch (error) {
+        setFailure(
+          error instanceof ApiError ? error.message : "Couldn't save. Try again.",
+        );
+        return false;
+      }
+    });
+    changes.current = sent;
+    const took = await sent;
+    if (pending.current === next) pending.current = undefined;
+    return took;
   };
 
   /** Saves the pair, if `field` has unsaved typing and the two values can be saved. */
   const commit = async (field: Name) => {
     if (typed[field] === undefined) return;
-    const pair = {
-      yellowFrom:
-        typed.yellowFrom === undefined ? saved.yellowFrom : typedTokens(typed.yellowFrom),
-      redFrom: typed.redFrom === undefined ? saved.redFrom : typedTokens(typed.redFrom),
-    };
-    const checked = checkContextUsed(pair);
+    const next = pending.current ?? saved;
+    const checked = checkContextUsed(typedPair(next));
     if ("notTokens" in checked) {
       setErrors(Object.fromEntries(checked.notTokens.map((name) => [name, NOT_A_COUNT])));
       return;
@@ -87,32 +108,35 @@ function ContextUsedSection() {
       return;
     }
     setErrors({});
-    const sent = typed;
+    const committed = typed;
     /** Lets the fields show the value in force again, unless typed in since. */
     const forget = () =>
       setTyped((now) =>
         Object.fromEntries(
-          Object.entries(now).filter(([name, text]) => sent[name as Name] !== text),
+          Object.entries(now).filter(([name, text]) => committed[name as Name] !== text),
         ),
       );
     const { setting } = checked;
-    const key = JSON.stringify(setting);
-    if (sending.current === key) return;
-    // Retyping what is in force chooses nothing, so a default stays a default.
-    if (setting.yellowFrom === saved.yellowFrom && setting.redFrom === saved.redFrom) {
-      forget();
+    // What is already in force, or on its way, isn't sent: leaving a field after Enter sends
+    // nothing, and retyping a default chooses nothing.
+    if (setting.yellowFrom === next.yellowFrom && setting.redFrom === next.redFrom) {
+      if (!pending.current) {
+        setFailure(undefined);
+        forget();
+      }
       return;
     }
-    sending.current = key;
-    if (await run(() => actions.saveContextUsedSetting(setting))) forget();
-    sending.current = undefined;
+    if (await send(setting, () => actions.saveContextUsedSetting(setting))) forget();
   };
 
   const reset = () => {
     setTyped({});
     setErrors({});
-    void run(actions.resetContextUsedSetting);
+    void send({ ...DEFAULT_SETTINGS.contextUsed }, actions.resetContextUsedSetting);
   };
+
+  /** Whether the two still don't fit, which a change from another Device can put right. */
+  const stillNotBelow = "notBelow" in checkContextUsed(typedPair(saved));
 
   return (
     <section
@@ -124,19 +148,21 @@ function ContextUsedSection() {
       </h2>
       {FIELDS.map(({ name, label }) => {
         const id = `settings-context-used-${name}`;
-        const error = errors[name];
+        const error =
+          errors[name] === NOT_BELOW && !stillNotBelow ? undefined : errors[name];
         return (
           <Field key={name} data-invalid={error !== undefined} className="gap-1.5">
             <FieldLabel htmlFor={id}>{label}</FieldLabel>
-            <div className="flex items-center gap-2">
-              <Input
+            {/* Important, since a vertical Field stretches its children. */}
+            <InputGroup className="w-40!">
+              <InputGroupInput
                 id={id}
                 // Not a number field, which drops what it can't read, so the owner couldn't
                 // see what to fix.
                 type="text"
                 inputMode="numeric"
                 autoComplete="off"
-                className="w-24 tabular-nums"
+                className="tabular-nums"
                 value={shown(name)}
                 aria-invalid={error !== undefined}
                 aria-describedby={`${id}-unit${error === undefined ? "" : ` ${id}-error`}`}
@@ -157,10 +183,10 @@ function ContextUsedSection() {
                   if (event.key === "Enter") void commit(name);
                 }}
               />
-              <span id={`${id}-unit`} className="text-sm text-muted-foreground">
-                k tokens
-              </span>
-            </div>
+              <InputGroupAddon align="inline-end">
+                <InputGroupText id={`${id}-unit`}>k tokens</InputGroupText>
+              </InputGroupAddon>
+            </InputGroup>
             {error !== undefined && <FieldError id={`${id}-error`}>{error}</FieldError>}
           </Field>
         );

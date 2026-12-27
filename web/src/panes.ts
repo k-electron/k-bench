@@ -85,6 +85,8 @@ export interface Panes {
   bellHere: boolean;
   /** The hint for the Sessions of every other Workspace, as a folded Workspace's tile has. */
   hintElsewhere: HintMarker | null;
+  /** The hint for every Session, for while none is on screen. */
+  hintAnywhere: HintMarker | null;
   /**
    * Opens a Workspace, as choosing it by name or loading the page does: makes it the Open
    * Workspace on the Host, which starts its Stopped Prime and Worker, and changes nothing
@@ -313,6 +315,7 @@ export function usePanes(
     hintElsewhere: hintMarker(
       (state?.workspaces ?? []).filter((w) => w !== workspace).flatMap((w) => w.sessions),
     ),
+    hintAnywhere: hintMarker((state?.workspaces ?? []).flatMap((w) => w.sessions)),
     open,
     show: (workspaceId, sessionId) => {
       if (phone) {

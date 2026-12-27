@@ -27,11 +27,19 @@ export interface ContextUsedView {
 }
 
 /**
- * Whether a Session has Context used meters: not a shell, and not a Claude Session until
- * Claude Code has reported its share used.
+ * The report a Session's Context used meters are drawn from: none for a shell, or for a
+ * Claude Session until Claude Code has reported its share used.
  */
+function reportOf(session: SessionState) {
+  const report = session.kind === "claude" ? session.report : null;
+  return report?.contextUsed == null
+    ? null
+    : { ...report, contextUsed: report.contextUsed };
+}
+
+/** Whether a Session has Context used meters. */
 export function showsContextUsed(session: SessionState): boolean {
-  return session.kind === "claude" && session.report?.contextUsed != null;
+  return reportOf(session) !== null;
 }
 
 /** The Context used a Session's meters show, or null when they show none. */
@@ -39,8 +47,8 @@ export function contextUsedView(
   session: SessionState,
   setting: ContextUsedSetting,
 ): ContextUsedView | null {
-  const report = session.kind === "claude" ? session.report : null;
-  if (report?.contextUsed == null) return null;
+  const report = reportOf(session);
+  if (!report) return null;
   const used = roundHalfEven(report.contextUsed);
   const stopped = session.status === "stopped";
   const thousands =
