@@ -1,9 +1,16 @@
 import { pollUntil } from "./poll.ts";
 import { pressEnterInSession, sessionSizes, typeIntoSession } from "./tmux.ts";
 
-/** A shell command that prints `tag=<cols>x<rows>`: the size the program sees. */
+/**
+ * A shell command that prints `tag=<cols>x<rows>;`: the size the program sees.
+ *
+ * The `;` marks where the answer ends, so read up to it. tmux can move the cursor instead of
+ * sending a newline and redraw a viewer smaller than the window from the top, so with escape
+ * sequences removed the next row's text follows the answer directly, and a digit there would
+ * read as part of the size.
+ */
 export function sizeProbe(tag: string): string {
-  return `printf '%s=%sx%s\\n' ${tag} $(tput cols) $(tput lines)`;
+  return `printf '%s=%sx%s;\\n' ${tag} $(tput cols) $(tput lines)`;
 }
 
 /** Anything that shows a Session's output: a `TerminalClient` or a `TerminalConnectionProbe`. */
@@ -30,7 +37,7 @@ export async function sizeSeen(
 ): Promise<string> {
   const tag = `probe${++probes}`;
   typeIntoSession(socket, sessionId, `${sizeProbe(tag)}; read`);
-  const seen = new RegExp(`${tag}=(\\d+x\\d+)`);
+  const seen = new RegExp(`${tag}=(\\d+x\\d+);`);
   await pollUntil(() => seen.test(viewer.output), {
     description: () =>
       `the ${tag} output; last output was:\n${viewer.output.slice(-500)}`,
