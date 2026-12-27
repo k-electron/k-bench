@@ -79,6 +79,32 @@ export function setActivity(
   );
 }
 
+/** The Session's window size in tmux, and the size of its pane's terminal, for a failure. */
+export function sessionSizes(socket: string, sessionId: string): string {
+  try {
+    return readSessionSizes(socket, sessionId);
+  } catch (error) {
+    // Never in place of the timeout's own message.
+    return `sizes unreadable: ${error}`;
+  }
+}
+
+function readSessionSizes(socket: string, sessionId: string): string {
+  const [window, tty = ""] = tmux(
+    socket,
+    "display-message",
+    "-p",
+    "-t",
+    `=kb-${sessionId}:`,
+    "#{window_width}x#{window_height} #{pane_tty}",
+  ).split(" ");
+  const [rows, cols] = execFileSync("stty", ["-f", tty, "size"])
+    .toString()
+    .trim()
+    .split(" ");
+  return `tmux window ${window}, pane terminal ${cols}x${rows}`;
+}
+
 /** How many tmux clients are attached to the Session: how many terminals are viewing it. */
 export function attachedClientCount(socket: string, sessionId: string): number {
   // One line per client; what the line says does not matter.
