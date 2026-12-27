@@ -9,7 +9,8 @@ import type { SessionActivity } from "../../src/shared/state-protocol.ts";
 /**
  * Direct access to a test instance's tmux server, for what the API cannot do: simulating a
  * Host reboot, planting or looking for tmux sessions the store knows nothing about, waiting
- * until no terminal is viewing a Session, and setting a Claude Session's state.
+ * until no terminal is viewing a Session, setting a Claude Session's state, and making tmux
+ * refuse to resize a window.
  * Every function refuses a socket that is not a throwaway test socket, so none of them can
  * reach the Installed or Dev instance.
  */

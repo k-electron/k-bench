@@ -212,11 +212,14 @@ class SessionWindow {
   }
 
   /**
-   * Makes `terminal` the holder, and sizes the window to it. Nothing if it already is and
-   * no resize has failed.
+   * Makes `terminal` the holder, and sizes the window to it. If it already is, only a resize
+   * that failed is tried again, and typing is not held back for it anew.
    */
   claim(terminal: Terminal): void {
-    if (this.holder === terminal && !this.resizeFailed) return;
+    if (this.holder === terminal) {
+      this.retryFailedResize();
+      return;
+    }
     this.holder = terminal;
     this.shellReached = false;
     this.sizeWindow();
@@ -251,7 +254,7 @@ class SessionWindow {
     attached: () => boolean,
   ): Promise<void> {
     if (this.holder === terminal && this.shellReached) {
-      if (this.resizeFailed) this.sizeWindow();
+      this.retryFailedResize();
       return write(data);
     }
     if (!attached()) return;
@@ -290,6 +293,10 @@ class SessionWindow {
 
   private markReached(terminal: Terminal): void {
     if (this.holder === terminal) this.shellReached = true;
+  }
+
+  private retryFailedResize(): void {
+    if (this.resizeFailed) this.sizeWindow();
   }
 
   private sizeWindow(): void {

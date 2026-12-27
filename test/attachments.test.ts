@@ -180,6 +180,25 @@ describe("Attachments", () => {
       await waitForSize(viewer, socket, sessionId, "120x30");
     });
 
+    it("holds typing back only once while resizing keeps failing", async () => {
+      loggedErrors();
+      const { attachments, sessionId, socket } = await bootAttachments();
+      const viewer = new RecordingViewer();
+      const terminal = attachments.attach(sessionId, SIZE, viewer);
+      failResizes(socket);
+      terminal.input(`${echoCommand("held-once-7f12")}\r`);
+      await viewer.waitForOutput("held-once-7f12");
+
+      // Turning to the Session again, and each key after that, must not start a new wait.
+      terminal.claim();
+      for (const marker of ["not-held-a83c", "not-held-e05b"]) {
+        const elapsed = await timeUntilShellRuns(viewer, marker, () =>
+          terminal.input(`${echoCommand(marker)}\r`),
+        );
+        expect(elapsed).toBeLessThan(MAX_INPUT_DELAY_MS);
+      }
+    });
+
     it("logs nothing when the Session has gone", async () => {
       const errors = loggedErrors();
       const { attachments, sessionId, socket } = await bootAttachments();
