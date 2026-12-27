@@ -661,22 +661,24 @@ export class AppPage {
 
   /** Drags `source` with the mouse onto the middle of `target`. */
   async dragOnto(source: Locator, target: Locator): Promise<void> {
-    // Wait for both to stop moving: right after the sidebar collapses or expands, its
-    // width is still animating, and a drag measured mid-way misses its target.
-    const boxes = async () =>
-      JSON.stringify([await source.boundingBox(), await target.boundingBox()]);
-    let last = "";
-    await expect
-      .poll(
-        async () => {
-          const now = await boxes();
-          const settled = now === last;
-          last = now;
-          return settled;
-        },
-        { intervals: [100] },
-      )
-      .toBe(true);
+    // Measure only once nothing is sliding: right after the sidebar collapses or expands,
+    // its width is still animating, and a drag measured before the end misses its target.
+    // Wait for the transitions themselves: comparing two measurements can't tell, as they
+    // also match until a frame has advanced the animation.
+    await source.evaluate(async () => {
+      const { document, CSSTransition } = globalThis as unknown as {
+        document: { getAnimations(): { finished: Promise<unknown> }[] };
+        CSSTransition: new () => unknown;
+      };
+      // Transitions only, which all end: a spinner's animation runs as long as it shows.
+      // A cancelled one rejects, and has stopped moving too.
+      await Promise.allSettled(
+        document
+          .getAnimations()
+          .filter((animation) => animation instanceof CSSTransition)
+          .map((animation) => animation.finished),
+      );
+    });
     const from = await source.boundingBox();
     const dest = await target.boundingBox();
     if (!from || !dest) throw new Error("The rows to drag between are not visible");
