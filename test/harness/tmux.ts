@@ -10,7 +10,7 @@ import type { SessionActivity } from "../../src/shared/state-protocol.ts";
  * Direct access to a test instance's tmux server, for what the API cannot do: simulating a
  * Host reboot, planting or looking for tmux sessions the store knows nothing about, waiting
  * until no terminal is viewing a Session, setting a Claude Session's state, and making tmux
- * refuse to resize a window.
+ * refuse to resize a window or change an option.
  * Every function refuses a socket that is not a throwaway test socket, so none of them can
  * reach the Installed or Dev instance.
  */
@@ -90,6 +90,19 @@ export function failResizes(socket: string): void {
 /** Lets tmux resize windows again, after `failResizes`. */
 export function allowResizes(socket: string): void {
   tmux(socket, "set-option", "-su", RESIZE_ALIAS);
+}
+
+const SET_OPTION_ALIAS = "command-alias[101]";
+
+/** Makes tmux refuse to change any option on the socket, until `allowOptionChanges`. */
+export function failOptionChanges(socket: string): void {
+  tmux(socket, "set-option", "-s", SET_OPTION_ALIAS, "set-option=no-such-command");
+}
+
+/** Lets tmux change options again, after `failOptionChanges`. */
+export function allowOptionChanges(socket: string): void {
+  // By its short name, which the alias leaves alone.
+  tmux(socket, "set", "-su", SET_OPTION_ALIAS);
 }
 
 /** Kills one Session's tmux session, as its shell exiting does. */
