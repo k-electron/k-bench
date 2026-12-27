@@ -8,6 +8,7 @@ import {
   type SendRequest,
 } from "../../src/shared/chat-protocol.ts";
 import type { LaunchOptions } from "../../src/shared/launch-options.ts";
+import type { ContextUsedSetting } from "../../src/shared/settings.ts";
 import { type RightPaneState, revisionOf } from "../../src/shared/state-protocol.ts";
 
 export interface DirectoryListing {
@@ -145,6 +146,11 @@ export const api = {
   /** The page of a Session's Chat `before` the cursor an earlier page gave. */
   chatPage: (sessionId: string, before: string) =>
     get<ChatPage>(chatPagePath(sessionId, before)),
+  /** When Context used turns yellow and red, in tokens. */
+  setContextUsedSetting: (setting: ContextUsedSetting) =>
+    send<ContextUsedSetting>("PUT", "/api/settings/context-used", setting),
+  /** Goes back to k-bench's defaults for when it turns yellow and red. */
+  resetContextUsedSetting: () => send<void>("DELETE", "/api/settings/context-used"),
   /** Types a message into the Session's terminal, and sends it unless it is to be edited. */
   sendToChat: (sessionId: string, request: SendRequest) =>
     send<void>("POST", chatSendPath(sessionId), request),

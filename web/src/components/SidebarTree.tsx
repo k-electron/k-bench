@@ -10,7 +10,7 @@ import {
   TriangleAlertIcon,
 } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
-import { contextUsedView } from "@/contextUsed";
+import { showsContextUsed } from "@/contextUsed";
 import { cn } from "@/lib/utils";
 import { useActions } from "@/useAppState";
 import { workspaceMarker } from "@/workspaces";
@@ -249,7 +249,7 @@ function SessionItem({
   const ringSize = drawer ? 28 : 16;
   // Room on the right for what sits over the button there, 4px apart: the ⋯ (24px), the
   // marker (14px) and the ring.
-  const ring = contextUsedView(session) === null ? 0 : ringSize + 4;
+  const ring = showsContextUsed(session) ? ringSize + 4 : 0;
   const rightPadding = (hasMenu ? 48 : 28) + ring;
   return (
     <SidebarMenuSubItem

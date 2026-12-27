@@ -70,8 +70,17 @@ Most of what you choose is kept on your Mac, the Host, and every Device shows it
 | The Launch options last used in the New Claude dialog     | Chat or terminal, for each Claude Session                                    |
 | The last reading of each of your Usage limits             | What you have written in each Chat and not sent                              |
 | Each Claude Session's last Model and Context used         |                                                                              |
+| Your [Settings](#settings)                                |                                                                              |
 
 Anything kept on the Host survives a restart of k-bench, a logout and a restart of the Mac. Anything kept on a Device lives in that browser's storage, and survives a reload.
+
+## Settings
+
+Settings, behind the gear at the bottom of the sidebar, is how k-bench itself looks and behaves. It doesn't change your Sessions' Launch options or Claude Code's own settings. While it is open no Session counts as viewed, so a Bell rung meanwhile stays.
+
+- **Context used**: the token counts from which [the meters](claude-code.md#see-each-sessions-model-and-context-used) turn yellow and red. They apply to every Claude Session, whatever its Model.
+
+Until you change a setting, or after you reset it, it takes k-bench's default, so a later k-bench can bring you a better one.
 
 ## Stopped Sessions
 

@@ -34,7 +34,8 @@ export function claudeReport(report: {
   model: string;
   /** Context used, 0 to 100. */
   used: number;
-  tokens: number;
+  /** The tokens it counts; left out of the input when not given. */
+  tokens?: number;
   window: number;
 }): string {
   return JSON.stringify({

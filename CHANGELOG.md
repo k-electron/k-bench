@@ -6,6 +6,18 @@ Add notes under Unreleased as you change things. `pnpm release <version>` moves 
 
 ## [Unreleased]
 
+### Added
+
+- A Settings page, behind a gear at the bottom of the sidebar, where you set the token counts from which Context used turns yellow and red.
+
+### Changed
+
+- Context used meters show the Claude conversation's tokens in thousands instead of a percentage, yellow from 150k and red from 250k by default. How full a meter is drawn is still the share of Claude Code's auto-compact window.
+
+### Fixed
+
+- A Context used meter's tooltip no longer compares the tokens with the Model's whole context window, which contradicted how full the meter was.
+
 ## [0.13.1] - 2026-12-26
 
 ### Fixed

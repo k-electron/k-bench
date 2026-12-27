@@ -246,6 +246,15 @@ export function createApp(
     return c.body(null, 204);
   });
 
+  app.put("/api/settings/context-used", async (c) => {
+    const { yellowFrom, redFrom } = await jsonBody(c.req.raw);
+    return c.json(service.setContextUsedSetting({ yellowFrom, redFrom }));
+  });
+  app.delete("/api/settings/context-used", (c) => {
+    service.resetContextUsedSetting();
+    return c.body(null, 204);
+  });
+
   // Last, so it only answers what the API did not.
   if (options.webDir) mountStatic(app, options.webDir);
 

@@ -5,6 +5,7 @@ import {
 } from "@/contextUsed";
 import { cn } from "@/lib/utils";
 import type { UsageLevel } from "@/usageLimits";
+import { useSettings } from "@/useSettings";
 import type { SessionState } from "../../../src/shared/state-protocol.ts";
 import { MeterRing } from "./MeterRing";
 import { Progress } from "./ui/progress";
@@ -12,8 +13,8 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
 import { USAGE_LEVEL_COLOURS } from "./usageLimitColours";
 
 /**
- * How a meter draws Context used: a bar with the share beside it, or, where space is short, a
- * ring like the Usage limits' with the share in its centre.
+ * How a meter draws Context used: a bar with the thousands of tokens beside it, or, where
+ * space is short, a ring like the Usage limits' with them in its centre.
  */
 export type ContextUsedVariant = "bar" | "ring";
 
@@ -26,9 +27,10 @@ const LEVEL_COLOURS: Record<ContextUsedLevel, UsageLevel> = {
 };
 
 /**
- * A Claude Session's Context used, drawn as `variant`, coloured by how full it reads and
- * greyed while the Session is Stopped. Nothing for a shell, or before Claude Code has reported
- * its share. It is a meter named "Context used" whose value text includes the Model; shadcn's
+ * A Claude Session's Context used, drawn as `variant`: filled to its share, numbered with its
+ * tokens in thousands, coloured by the owner's Settings and greyed while the Session is
+ * Stopped. Nothing for a shell, or before Claude Code has reported its share. It is a meter
+ * named "Context used" whose value is the share and whose value text says the rest; shadcn's
  * `Progress` is a progress bar, a task under way, so it is only the picture. With `tooltip`
  * (on desktop) it takes focus and shows the Model and tokens in a tooltip, so the detail opens
  * from the keyboard too; it is never clickable. Which variant fits is the caller's choice: a
@@ -48,15 +50,16 @@ export function ContextUsedMeter({
   /** Show the Model and tokens in a tooltip on hover and focus (desktop only). */
   tooltip: boolean;
   /**
-   * Whether a ring shows the share in its centre; turn it off where the ring is too small to
-   * read, and its tooltip gives the share instead.
+   * Whether a ring shows its number in its centre; turn it off where the ring is too small
+   * to read it.
    */
   showNumber?: boolean;
   /** How many pixels across a ring is; 32 unless given, as the Usage limit rings are. */
   ringSize?: number;
   className?: string;
 }) {
-  const view = contextUsedView(session);
+  const { contextUsed } = useSettings();
+  const view = contextUsedView(session, contextUsed);
   if (!view) return null;
   const meter = (
     // biome-ignore lint/a11y/useSemanticElements: a native <meter> draws its own bar and can't hold the share beside it.
@@ -82,24 +85,17 @@ export function ContextUsedMeter({
     </div>
   );
   if (!tooltip) return meter;
-  // A ring without its number gives the share in its tooltip instead, unless the detail is
-  // already only the share.
-  const share = `${view.used}% used`;
-  const detail =
-    variant === "ring" && !showNumber && view.detail !== share
-      ? `${share} · ${view.detail}`
-      : view.detail;
   return (
     <Tooltip>
       <TooltipTrigger asChild>{meter}</TooltipTrigger>
-      <TooltipContent side="bottom">{detail}</TooltipContent>
+      <TooltipContent side="bottom">{view.detail}</TooltipContent>
     </Tooltip>
   );
 }
 
 /**
  * The colours a meter at `level` draws with: its fill (`bar` or `ring`) from the Usage limits',
- * and the share's text, muted while neutral so only a filling conversation catches the eye.
+ * and the number's text, muted while neutral so only a long conversation catches the eye.
  */
 function levelColours(level: ContextUsedLevel) {
   const colours = USAGE_LEVEL_COLOURS[LEVEL_COLOURS[level]];
@@ -118,7 +114,11 @@ function Bar({ view }: { view: ContextUsedView }) {
         aria-hidden
         className={cn("h-1.5 w-12 bg-foreground/10", colours.bar)}
       />
-      <span className={cn("font-medium tabular-nums", colours.text)}>{view.used}%</span>
+      {view.thousands !== null && (
+        <span className={cn("font-medium tabular-nums", colours.text)}>
+          {view.thousands}
+        </span>
+      )}
     </div>
   );
 }
@@ -137,7 +137,7 @@ function Ring({
     <MeterRing
       used={view.used}
       arc={colours.ring}
-      number={showNumber ? view.used : undefined}
+      number={showNumber ? (view.thousands ?? undefined) : undefined}
       size={size}
       className={colours.text}
     />

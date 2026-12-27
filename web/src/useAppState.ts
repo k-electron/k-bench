@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { LaunchOptions } from "../../src/shared/launch-options.ts";
+import type { ContextUsedSetting } from "../../src/shared/settings.ts";
 import {
   EVENTS_PATH,
   type RightPaneState,
@@ -79,6 +80,13 @@ export interface Actions {
    * Other Session of the Workspace; its Prime and Worker stay first.
    */
   reorderSessions(workspaceId: string, ids: string[]): Promise<void>;
+  /**
+   * Saves when Context used turns yellow and red, on the Host, so every Device follows. The
+   * old pair stays in force until the Host has the new one.
+   */
+  saveContextUsedSetting(setting: ContextUsedSetting): Promise<void>;
+  /** Goes back to k-bench's defaults for when it turns yellow and red. */
+  resetContextUsedSetting(): Promise<void>;
 }
 
 /**
@@ -191,6 +199,8 @@ export function useAppState(): {
           reorderingSessions(workspaceId, ids),
           api.reorderSessions(workspaceId, ids),
         ),
+      saveContextUsedSetting: (setting) => act(api.setContextUsedSetting(setting)),
+      resetContextUsedSetting: () => act(api.resetContextUsedSetting()),
     };
   }, []);
 

@@ -23,9 +23,9 @@ test("the phone's title shows the Session's Model and Context used, as a ring, o
 
   const meter = app.contextUsed("title");
   await expect(meter).toHaveAttribute("aria-valuenow", "30");
-  await expect(meter).toHaveAttribute("aria-valuetext", "30% used, Opus 5.5");
+  await expect(meter).toHaveAttribute("aria-valuetext", "60k tokens, 30% used, Opus 5.5");
   // The phone's title is short of room, so a ring with the bare number in its centre.
-  await expect(meter).toHaveText("30");
+  await expect(meter).toHaveText("60");
   await expect(app.phoneTitle.getByText("Opus 5.5", { exact: true })).toBeVisible();
 });
 
@@ -44,12 +44,12 @@ test("the drawer shows a ring with the number inside on each reporting Claude Se
     "Prime",
     `statusline ${claudeReport({ model: "Opus 5.5", used: 30, tokens: 60_000, window: 200_000 })}`,
   );
-  await expect(app.contextUsed("title")).toHaveText("30");
+  await expect(app.contextUsed("title")).toHaveText("60");
 
   await app.openDrawer();
   const ring = app.sessionContextUsed("Prime");
-  await expect(ring).toHaveText("30");
-  await expect(ring).toHaveAttribute("aria-valuetext", "30% used, Opus 5.5");
+  await expect(ring).toHaveText("60");
+  await expect(ring).toHaveAttribute("aria-valuetext", "60k tokens, 30% used, Opus 5.5");
   // A Claude Session that hasn't reported yet shows none.
   await expect(app.sessionContextUsed("Worker")).toHaveCount(0);
   // The ring has no tap of its own: a tap on it goes to its row, which opens its Session and

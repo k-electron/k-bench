@@ -1,4 +1,4 @@
-import { contextUsedView } from "@/contextUsed";
+import { showsContextUsed } from "@/contextUsed";
 import { cn } from "@/lib/utils";
 import type { SessionState } from "../../../src/shared/state-protocol.ts";
 import { ContextUsedMeter } from "./ContextUsedMeter";
@@ -21,7 +21,7 @@ export const GIVES_WAY_FIRST = "grow basis-0 max-w-max";
  * A Claude Session's Model and Context used as the top bar shows them, after the Session's
  * name and among its siblings in one flex row. As the row narrows, the caller's
  * `GIVES_WAY_FIRST` element (the Workspace name) is cut first; then the bar gives way to a
- * ring with the share in its centre; then the Model is cut, down to nothing. The bar needs
+ * ring with the number in its centre; then the Model is cut, down to nothing. The bar needs
  * more room than the ring, so its slot asks for the bar's width but takes only what the row
  * leaves it, and shows the bar only while that is the bar's whole width. The Session's name,
  * which the caller keeps whole, and the ring are never cut.
@@ -36,7 +36,7 @@ export function TopBarContextUsed({
   return (
     <>
       <ModelName session={session} />
-      {contextUsedView(session) && (
+      {showsContextUsed(session) && (
         <div
           className={cn(
             // The slot: from the ring's width up to the bar's, and the ring's alone in a

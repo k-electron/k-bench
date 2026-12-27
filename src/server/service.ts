@@ -3,6 +3,11 @@ import { statSync } from "node:fs";
 import { basename, dirname, resolve } from "node:path";
 import { DEFAULT_LAUNCH_OPTIONS, type LaunchOptions } from "../shared/launch-options.ts";
 import { sessionsByRole } from "../shared/session-roles.ts";
+import {
+  type ContextUsedSetting,
+  checkContextUsed,
+  DEFAULT_SETTINGS,
+} from "../shared/settings.ts";
 import type { RightPaneState, SessionRole, State } from "../shared/state-protocol.ts";
 import { type FolderAccess, listDirectories } from "./directories.ts";
 import { availableName } from "./naming.ts";
@@ -515,7 +520,32 @@ export class Service {
         rightPane: this.rightPane(workspace.id),
       })),
       usageLimits: this.store.getUsageLimits(),
+      settings: { ...DEFAULT_SETTINGS, ...this.store.getChosenSettings() },
     };
+  }
+
+  /** Saves when Context used turns yellow and red, in tokens; refuses a pair that can't be. */
+  setContextUsedSetting(pair: {
+    yellowFrom: unknown;
+    redFrom: unknown;
+  }): ContextUsedSetting {
+    const checked = checkContextUsed(pair);
+    if ("notTokens" in checked) {
+      throw new ServiceError(
+        "invalid",
+        "Yellow and red must each be a whole number of thousands of tokens, from 1,000 to 1,000,000",
+      );
+    }
+    if ("notBelow" in checked) {
+      throw new ServiceError("invalid", "Yellow must be below red");
+    }
+    this.store.setSetting("contextUsed", checked.setting);
+    return checked.setting;
+  }
+
+  /** Goes back to k-bench's defaults for Context used, whatever they become. */
+  resetContextUsedSetting(): void {
+    this.store.clearSetting("contextUsed");
   }
 
   /**

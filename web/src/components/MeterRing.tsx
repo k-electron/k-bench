@@ -25,8 +25,8 @@ export function MeterRing({
   used: number;
   /** The arc's stroke colour class, such as `stroke-destructive`. */
   arc: string;
-  /** What the centre shows; nothing when omitted. */
-  number?: ReactNode;
+  /** What the centre shows; nothing when omitted. Four digits are drawn smaller, to fit. */
+  number?: number;
   /** How many pixels across the ring is. */
   size?: number;
   /** Colours the number through `text-*`. */
@@ -69,7 +69,10 @@ export function MeterRing({
           textAnchor="middle"
           dominantBaseline="central"
           fill="currentColor"
-          className="font-medium text-[10px] tabular-nums"
+          className={cn(
+            "font-medium tabular-nums",
+            number >= 1000 ? "text-[8px]" : "text-[10px]",
+          )}
         >
           {number}
         </text>

@@ -3,6 +3,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { type LaunchOptions, ROLE_LAUNCH_OPTIONS } from "../shared/launch-options.ts";
+import type { Settings } from "../shared/settings.ts";
 import type {
   ClaudeReport,
   RightPaneState,
@@ -131,6 +132,9 @@ const MIGRATIONS: Array<string | ((db: DatabaseSync) => void)> = [
   // A Prime and a Worker start with k-bench's current Launch options for their role, so their
   // rows keep none: the copies stored until now were never read.
   "UPDATE sessions SET launch_options = NULL WHERE role IS NOT NULL",
+  // The owner's Settings they have chosen, each as JSON under its name in `Settings`. One
+  // never changed, or reset, has no row, so it takes k-bench's default.
+  "CREATE TABLE settings (name TEXT PRIMARY KEY, value TEXT NOT NULL)",
 ];
 
 /**
@@ -409,6 +413,30 @@ export class Store {
       .run(JSON.stringify(options));
   }
 
+  /** The Settings the owner has chosen; one never changed, or reset, is left out. */
+  getChosenSettings(): Partial<Settings> {
+    const rows = this.db
+      .prepare("SELECT name, value FROM settings")
+      .all() as unknown as Array<{ name: string; value: string }>;
+    return Object.fromEntries(
+      rows.map(({ name, value }) => [name, JSON.parse(value)]),
+    ) as Partial<Settings>;
+  }
+
+  setSetting<Name extends keyof Settings>(name: Name, value: Settings[Name]): void {
+    this.db
+      .prepare(
+        `INSERT INTO settings (name, value) VALUES (?, ?)
+         ON CONFLICT (name) DO UPDATE SET value = excluded.value`,
+      )
+      .run(name, JSON.stringify(value));
+  }
+
+  /** Forgets the owner's choice, so the setting takes k-bench's default. */
+  clearSetting(name: keyof Settings): void {
+    this.db.prepare("DELETE FROM settings WHERE name = ?").run(name);
+  }
+
   /** The Workspace last opened, if one has been and it still exists. */
   getOpenWorkspaceId(): string | null {
     const row = this.db
@@ -484,14 +512,14 @@ export class Store {
     const rows = this.db
       .prepare(
         `SELECT session_id AS sessionId, model, context_used AS contextUsed,
-                tokens_used AS tokensUsed, context_window AS contextWindow
+                tokens_used AS tokensUsed
          FROM claude_reports`,
       )
       .all() as unknown as Array<ClaudeReport & { sessionId: string }>;
     return new Map(
-      rows.map(({ sessionId, model, contextUsed, tokensUsed, contextWindow }) => [
+      rows.map(({ sessionId, model, contextUsed, tokensUsed }) => [
         sessionId,
-        { model, contextUsed, tokensUsed, contextWindow },
+        { model, contextUsed, tokensUsed },
       ]),
     );
   }
@@ -508,16 +536,14 @@ export class Store {
     this.db
       .prepare(
         `INSERT INTO claude_reports
-           (session_id, model, context_used, tokens_used, context_window, conversation_id,
-            received_at)
-         SELECT id, ?, ?, ?, ?, ?, ? FROM sessions WHERE id = ? AND kind = 'claude'
+           (session_id, model, context_used, tokens_used, conversation_id, received_at)
+         SELECT id, ?, ?, ?, ?, ? FROM sessions WHERE id = ? AND kind = 'claude'
          ON CONFLICT (session_id) DO UPDATE SET
            model = COALESCE(excluded.model, claude_reports.model),
            context_used = CASE WHEN ${NEW_CONVERSATION} THEN excluded.context_used
              ELSE COALESCE(excluded.context_used, claude_reports.context_used) END,
            tokens_used = CASE WHEN ${NEW_CONVERSATION} THEN excluded.tokens_used
              ELSE COALESCE(excluded.tokens_used, claude_reports.tokens_used) END,
-           context_window = COALESCE(excluded.context_window, claude_reports.context_window),
            conversation_id = COALESCE(excluded.conversation_id, claude_reports.conversation_id),
            received_at = excluded.received_at
          WHERE excluded.received_at >= claude_reports.received_at`,
@@ -526,7 +552,6 @@ export class Store {
         report.model ?? null,
         report.contextUsed ?? null,
         report.tokensUsed ?? null,
-        report.contextWindow ?? null,
         report.conversationId ?? null,
         receivedAt,
         sessionId,

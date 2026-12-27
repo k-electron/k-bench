@@ -194,7 +194,7 @@ export function usePanes(
 
   const openedOnLoad = useOpenOnLoad(state, open);
   const starting = !openedOnLoad || opening > 0;
-  useLoadChores(state, workspace);
+  useLoadChores(state);
 
   useEffect(() => savePerWorkspace(DIVIDERS_KEY, dividers), [dividers]);
   useEffect(() => savePerWorkspace(KEYBOARD_PANES_KEY, keyboardPanes), [keyboardPanes]);
@@ -353,10 +353,9 @@ export function usePanes(
 
 /**
  * What runs once per page load, or as the state changes, at any size: deletes the retired
- * saved layouts, forgets what is kept for Sessions that no longer exist, and keeps the
- * browser tab's title.
+ * saved layouts, and forgets what is kept for Sessions that no longer exist.
  */
-function useLoadChores(state: State | undefined, workspace: WorkspaceState | undefined) {
+function useLoadChores(state: State | undefined) {
   useEffect(() => {
     try {
       for (const key of RETIRED_KEYS) localStorage.removeItem(key);
@@ -374,11 +373,6 @@ function useLoadChores(state: State | undefined, workspace: WorkspaceState | und
     forgetChatsOfMissing(existing);
     forgetOutboxesOfMissing(existing);
   }, [state]);
-
-  const title = workspace ? `${workspace.name} — k-bench` : "k-bench";
-  useEffect(() => {
-    document.title = title;
-  }, [title]);
 }
 
 /**
