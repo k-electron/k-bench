@@ -79,6 +79,23 @@ export function setActivity(
   );
 }
 
+const RESIZE_ALIAS = "command-alias[100]";
+
+/** Makes tmux refuse to resize any window on the socket, until `allowResizes`. */
+export function failResizes(socket: string): void {
+  tmux(socket, "set-option", "-s", RESIZE_ALIAS, "resize-window=no-such-command");
+}
+
+/** Lets tmux resize windows again, after `failResizes`. */
+export function allowResizes(socket: string): void {
+  tmux(socket, "set-option", "-su", RESIZE_ALIAS);
+}
+
+/** Kills one Session's tmux session, as its shell exiting does. */
+export function killTmuxSession(socket: string, sessionId: string): void {
+  tmux(socket, "kill-session", "-t", `=kb-${sessionId}`);
+}
+
 /** The Session's window size in tmux, and the size of its pane's terminal, for a failure. */
 export function sessionSizes(socket: string, sessionId: string): string {
   try {

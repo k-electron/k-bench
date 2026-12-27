@@ -1,4 +1,4 @@
-import type { Size, TmuxClient, TmuxDriver } from "./tmux.ts";
+import { isNoSuchSession, type Size, type TmuxClient, type TmuxDriver } from "./tmux.ts";
 
 /**
  * Why a terminal ended, told to its viewer:
@@ -176,11 +176,14 @@ interface TerminalContext {
  * - the queue of tmux window resizes, run in order, each to the holder's size when it runs;
  * - whether the shell has reached the holder's size: cleared whenever the holder changes or
  *   the holder resizes, and only the holder's size counts;
+ * - whether the last resize failed, so that the holder's next claim or typing tries again;
  * - the wait that holds typing back until the shell has the holder's size (`holdTypingBack`).
  */
 class SessionWindow {
   private holder: Terminal | undefined;
   private shellReached = false;
+  /** A resize failed, and none has been queued or has worked since. */
+  private resizeFailed = false;
   /** The last of the window resizes under way. They run in order. */
   private lastResize: Promise<void> | undefined;
   /** The terminals on the Session that are not gone. */
@@ -208,9 +211,12 @@ class SessionWindow {
     this.retireIfIdle();
   }
 
-  /** Makes `terminal` the holder, and sizes the window to it. Nothing if it already is. */
+  /**
+   * Makes `terminal` the holder, and sizes the window to it. Nothing if it already is and
+   * no resize has failed.
+   */
   claim(terminal: Terminal): void {
-    if (this.holder === terminal) return;
+    if (this.holder === terminal && !this.resizeFailed) return;
     this.holder = terminal;
     this.shellReached = false;
     this.sizeWindow();
@@ -231,6 +237,9 @@ class SessionWindow {
    * holds for a holder whose window was sized for it a moment ago and not yet reached the
    * shell, such as one that claimed as it attached or resized.
    *
+   * A holder whose resize failed has it tried again as it types. Once it has been held back
+   * for that size, it is not held back again while the resize is retried.
+   *
    * Calls `write` with each part of `data` once it may go in, and returns when all has. The
    * first character, or a whole escape sequence, goes in at once unless `terminal` already
    * holds the window at a size the shell has. `attached` says whether to go on waiting.
@@ -241,7 +250,10 @@ class SessionWindow {
     write: (part: string) => void,
     attached: () => boolean,
   ): Promise<void> {
-    if (this.holder === terminal && this.shellReached) return write(data);
+    if (this.holder === terminal && this.shellReached) {
+      if (this.resizeFailed) this.sizeWindow();
+      return write(data);
+    }
     if (!attached()) return;
     this.claim(terminal);
     try {
@@ -281,15 +293,24 @@ class SessionWindow {
   }
 
   private sizeWindow(): void {
+    // Cleared as the resize is queued, so keys typed while it runs don't queue more.
+    this.resizeFailed = false;
     const resize = (this.lastResize ?? Promise.resolve())
       .then(async () => {
         // The holder's size when this runs, so a run of resizes ends on the newest.
         if (this.holder) {
           await this.tmux.resizeWindow(this.sessionId, this.holder.currentSize);
+          // An earlier resize in the queue may have failed after this one was queued.
+          this.resizeFailed = false;
         }
       })
-      // A Session that went away has no window to size.
-      .catch(() => {});
+      .catch((error) => {
+        this.resizeFailed = true;
+        // A Session that went away has no window to size.
+        if (!isNoSuchSession(error)) {
+          console.error(`could not size the window of Session ${this.sessionId}`, error);
+        }
+      });
     this.lastResize = resize;
     void resize.then(() => {
       if (this.lastResize === resize) this.lastResize = undefined;

@@ -641,7 +641,8 @@ function isNoServerMessage(stderr: string): boolean {
   );
 }
 
-function isNoSuchSession(error: unknown): boolean {
+/** Whether a tmux command failed because its Session, or the whole tmux server, is gone. */
+export function isNoSuchSession(error: unknown): boolean {
   return (
     isNoServer(error) ||
     stderrOf(error).includes("can't find") ||
